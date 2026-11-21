@@ -187,6 +187,7 @@ namespace CityElements.Types {
         public bool minimizeSubmeshes;
         public ExtraTerrainPiece[] extraTerrainPieces = new ExtraTerrainPiece[0];
         public ExtraInfo[] extras; //optional geometries made by Lua functions (see ExtraInfo)
+        public string algorithm; //the generation algorithm (see IntersectionAlgorithms), null or "default" for the built-in one
     }
 
     public class IntersectionType: ITypeWithUI {

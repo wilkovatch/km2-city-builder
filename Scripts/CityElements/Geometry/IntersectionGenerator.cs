@@ -343,6 +343,7 @@ public partial class IntersectionGenerator : PhysicsScriptable {
         genState.Clear();
 
         roadCenters.Clear();
+        roadDirs.Clear();
         roadCenters2.Clear();
         roadCentersPlusDir.Clear();
         sortCenters.Clear();
@@ -384,6 +385,7 @@ public partial class IntersectionGenerator : PhysicsScriptable {
             //yawed one is skewed (see Intersection.GetMouth)
             var mouth = parentIntersection.GetMouth(roads[i], pointCenter);
             var dir = mouth.dir;
+            roadDirs.Add(dir);
             roadLeftDirections.Add(mouth.leftDir);
             roadBankSlopes.Add(mouth.slope);
             roadGroundScales.Add(mouth.groundScale);

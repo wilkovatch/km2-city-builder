@@ -120,6 +120,17 @@ Methods, with the same results as the expression functions:
 
 Angles are in degrees. `rnd(min, max, seed)` is the deterministic random function of the expressions (without a seed it is not deterministic).
 
+Comparing a vector with something else than a vector (`v ~= nil`) is an error: test `type(v) ~= 'nil'` instead.
+
+## Geometry
+
+The `geometry` table has helpers working on the horizontal plane (X and Z of the `vec3`):
+
+| Function | Description |
+|---|---|
+| `geometry.triangulate(outline, holes)` | The triangles of a polygon (a list of `vec3`, either way around) without the optional holes (a list of polygons): a flat list of indices from 0, over the outline points followed by the points of each hole, facing up (as the road surface of the intersections). A constrained Delaunay triangulation keeping the triangles whose center is inside the outline and outside the holes, so concave polygons work. |
+| `geometry.inside(point, polygon)` | Whether the point is inside the polygon. |
+
 ## Available libraries
 
 The basic functions (without `dofile`, `loadfile` and `collectgarbage`), `math` (without `math.random` and `math.randomseed`: a definition must give the same result every time it is evaluated, use `rnd` instead), `string`, `table`, `bit32` and `require`. There is no `io`, `os`, `debug` or `coroutine`. `print` writes to the log of the program, prefixed by `[lua]`.
@@ -186,6 +197,10 @@ The [props types](Core-Props-and-Objects#the-placement-callback) and the polygon
 A road type, or the spline of a custom element type, can edit its sections with a function of a script once they are computed (`postProcess` in its settings): it gets all the sections (centers, frames, offsets and vertices) and the sources of the element, and returns the sections to change. See [Core Roads](Core-Roads#post-processing). The MM2 core makes the sections of its roads coplanar this way (`lua/coplanar.lua`).
 
 A terrain patch type can add meshes made from the surface of its patches with a function of a script (`geometry` in its settings), e.g. a bottom under an elevated patch. See [Core Terrain Patches](Core-Terrain-Patches#settingsjson).
+
+## Intersection algorithms
+
+An intersection type can be generated entirely by functions of a script (its `algorithm`, listed in the `intersectionAlgorithms.json` of the core): one sizes the road ends, the other makes the meshes, anchor lines and sidewalks. See [Core Intersections](Core-Intersections#generation-algorithms). The MM2 core makes its roundabouts this way (`lua/roundabout.lua`).
 
 ## Extras
 

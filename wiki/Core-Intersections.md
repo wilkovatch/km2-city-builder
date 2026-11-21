@@ -8,6 +8,8 @@ An intersection is generated around a center point where two or more roads meet.
 
 Optionally, **extra terrain pieces** add surfaces spanning all the junctions (MM2 uses them for the walls and gallery ceilings of tunnels).
 
+This is the built-in (default) generation algorithm. An intersection type can use an algorithm of the core instead, a Lua script that generates the whole intersection (for example a roundabout), see [Generation algorithms](#generation-algorithms).
+
 An intersection type is a folder in `elements/intersections/<type>/`:
 
 ```
@@ -65,6 +67,7 @@ A single sidewalk can override the three values (instance state `sidewalks`: ent
 | `roadStartCrosswalkTexture`, `roadEndCrosswalkTexture` | Names of road **getters** returning the road's own crosswalk texture for its start and end (optional). A crosswalk at the start of a road uses the start one, a crosswalk at its end the end one; if that value is empty (or the getter isn't set), the default is used. The result is the `crosswalkTexture` of the [crosswalk mesh](#crosswalks). |
 | `extraTerrainPieces` | Optional list (default empty), see below. |
 | `extras` | Optional geometries made by [Lua scripts](Core-Lua-Scripts) while their conditions are true, from the intersection and its roads (e.g. decals across it), see [Core Extras](Core-Extras). |
+| `algorithm` | Optional: the name of a [generation algorithm](#generation-algorithms) of the core. Missing or `default`: the built-in one described on this page. |
 
 ## Junction files
 
@@ -208,3 +211,71 @@ The expressions see the parameters and definitions of the intersection type, the
 | `worldUp`, `worldRight`, `worldForward` | vec3 | World axes. |
 
 The MM2 core makes the quad of the PSDL crosswalks (`components/crosswalk.json`): vertices `cwOuterLeft`, `cwInnerLeft`, `cwOuterRight`, `cwInnerRight` (the order its exporter expects), uvs `vec2(0, cwAdjLen)`, `vec2(1, cwAdjLen)`, `vec2(0, 0)`, `vec2(1, 0)`, faces `0, 1, 3, 0, 3, 2`. The MM1 core splits the crosswalk at the middle of the road (`lerp(cwOuterLeft, cwOuterRight, 0.5)`) with the texture mirrored there, as the stock cities do, and scales its UVs by the multipliers of the road or of the intersection, chosen with `cwAtRoadStart` and `cwUsesRoadTexture`.
+
+## Generation algorithms
+
+The geometry described above (junctions, road surface, crosswalks, extra terrain pieces) is the **default** algorithm. A core can define its own algorithms, Lua functions that generate the whole intersection from the ends of its roads, and an intersection type uses one with `"algorithm": "<name>"` in its `settings.json` (inherited like the other settings, see [Core Type Inheritance](Core-Type-Inheritance)). Changing the type of an intersection changes its algorithm. The MM2 core uses one for its roundabouts (`lua/roundabout.lua`, the `roundabout` type).
+
+The algorithms are listed in `intersectionAlgorithms.json` at the root of the core:
+
+```json
+[
+    { "name": "roundabout", "size": "roundabout.size", "generate": "roundabout.generate" }
+]
+```
+
+| Key | Required | Description |
+|---|---|---|
+| `name` | yes | The name used by the intersection types (not `default`, which is the built-in algorithm). |
+| `generate` | yes | `<module>.<function>` of the `lua/` folder: the geometry (see below). |
+| `size` | no | `<module>.<function>`: the distances of the road ends from the center (see below). Without it the roads are sized as with the default algorithm. |
+| `addSizeIncrease` | no | `false`: the `sizeIncrease` of the intersection is not added to the road ends, as the algorithm applies it itself (e.g. to the radius of a roundabout, reading it from `parameters`). Default `true`. |
+
+The functions are [Lua scripts](Core-Lua-Scripts) called with the variables of the intersection type (`v`: its parameters and definitions) and a context (`ctx`). They are resolved when the types are read: a missing function is an error then, and a type with an unknown algorithm is reported and uses the default one.
+
+With an algorithm of the core, the roads through the intersection (`startIntersectionStart` and the other through flags of the roads) are ignored (a warning is logged once per type). The junction files, `crosswalk.json` and the extra terrain pieces of the type are not used, but the crosswalk sizes of the roads still push them back, and the crosswalk settings (`roadStartCrosswalkTexture` and the others) still choose the texture given to the script. Seamless intersections and the intersections whose roads all have no geometry are built as with the default algorithm. The `extras` of the type are still made after the geometry.
+
+### `size`
+
+Called when the sizes of the road ends are computed, after the default sizing and before the crosswalk sizes and the size increases (unless `addSizeIncrease` is `false`) are added. `ctx` has `typeName`, `name`, `center`, `parameters`, `instanceParameters` (the states as tables) and `roads`, in the order of the roads of the intersection, each with:
+
+| Field | Description |
+|---|---|
+| `index`, `name`, `typeName` | The index of the road (from 1), its name and type. |
+| `geometryless` | Whether the road has no geometry. |
+| `parameters`, `runtime` | The state of the road, and its runtime state (with the injected city properties, e.g. MM2's `driveOnLeft`). |
+| `dir`, `leftDir` | The direction of the road end toward the center and its left vector (horizontal, normalized). |
+| `groundWidth`, `groundScale` | The width of the road on the ground (a rolled end is narrower) and the scale of its widths. |
+| `totalWidth`, `roadWidth`, `crosswalkSize` | The standard getters of the road and its crosswalk size here. |
+| `size` | The size computed by the default algorithm. |
+
+It returns a list of sizes in the same order (from 1); a missing, negative or invalid one keeps the default size.
+
+### `generate`
+
+Called when the intersection is rebuilt (after its roads). `ctx` has `typeName`, `name`, `center`, `parameters`, `instanceParameters`, `sidewalkOverrides` (the sidewalks with their own segments, by road index, see [Sidewalk segments](#sidewalk-segments)) and `roads`, **clockwise** (the order of the junctions of the default algorithm), each with:
+
+| Field | Description |
+|---|---|
+| `index`, `name`, `typeName`, `atStart`, `geometryless`, `parameters`, `runtime` | As above; `atStart`: the intersection is at the start of the road (a road with both ends here is listed twice). |
+| `size`, `crosswalkSize`, `totalWidth`, `roadWidth` | The final size of the road end and the standard getters. |
+| `baseSize` | The size of the road end computed by the default algorithm, before the `size` function, the crosswalk and the size increases (the `size` of the context of `size`). |
+| `roadHeight` | The `height` getter: how far the road surface is below the mouth points. |
+| `mouth` | The road end: `outer` (its center at the edge of the intersection) and `inner` (at the inner edge of its crosswalk), both raised by the connection height; `dir` (toward the center), `leftDir`, `left` (half of the mouth per unit of width: `outer + left * totalWidth` is its left corner), `height` (the connection height), `slope` (height per meter along `leftDir`, on a rolled end), `yaw` (degrees). |
+| `crosswalk` | `{corners, texture, usesRoadTexture}`: the corners (outer left, inner left, outer right, inner right, on the road surface) and the texture chosen by the crosswalk settings; nil without a crosswalk. |
+| `endSection` | The section vertices of the road at this end. |
+| `anchorEnds` | The ends of the anchor lines of the road here: the anchor lines of the intersection must start and end on them (within 1 cm) to connect. |
+| `vars`, `center`, `lanes` | As in the [extras](Core-Extras): the variables of the road, its curve and its lanes. |
+
+It returns a table with:
+
+| Key | Description |
+|---|---|
+| `meshes` | As the geometry of the custom elements (`texture` or `color`, `vertices`, `uvs`, `triangles`, `pickOnly`), plus `part`: the name of the part in `partsInfo` (default `terrain`). `texture` is a texture parameter of the intersection, or a texture name (e.g. the one of a crosswalk). Each mesh is a submesh of the intersection, in order (the `pickOnly` ones only make it clickable). |
+| `anchors` | Anchor lines: `{points, startRoad, endRoad}`, the roads (index from 1) whose anchors they continue at their first and last point (nil: none). The lines across the road ends are added after them, as with the default algorithm. |
+| `sidewalks` | Optional, for the sidewalk list of the panel and its picking: `{road, roadJ, outline, innerSegments, outerSegments, outerSkipsCrosswalks, sidesMatch}` (`road`: the index of the first road, the key of the sidewalk overrides; the actual segments, which the panel and `elements.get` show; `sidesMatch` by default when the two sides have the same segments and the outer one doesn't skip the crosswalks). A type with these sidewalks puts `sidewalksGroup` and `sidewalkListGroup` in its `ui.json` as the default ones, and its script reads the segments from `parameters` (`sidewalkSegments`, `sidewalkOuterSegments`, `sidewalkOuterSkipsCrosswalks`) and `sidewalkOverrides`. |
+| `export` | Any data for the exporters (as the `export` of the extras): the export JSON has it as `fields.algorithmData`. |
+
+The export JSON has the name of the algorithm of every intersection in `fields.algorithm` (`default` for the built-in one). The scripting API gives it as the derived `algorithm` of the intersections.
+
+If the script fails or returns invalid data, the error is logged once and the intersection is built as one without geometry (its road ends and a collider to select it); the same if it returns no meshes (e.g. too few roads for the algorithm). `geometry.triangulate(outline, holes)` (see [Core Lua Scripts](Core-Lua-Scripts#geometry)) triangulates the polygons of the surfaces.

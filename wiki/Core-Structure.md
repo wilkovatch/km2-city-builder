@@ -38,6 +38,7 @@ This page lists every file and folder a core can contain. The [Midtown Madness 2
 │   └── export.py
 ├── migrations/<N>.py            city migration scripts
 ├── lua/                         optional: Lua scripts of the definitions (see Core Lua Scripts)
+├── intersectionAlgorithms.json  optional: intersection generation algorithms (see Core Intersections)
 ├── converters/<name>/           optional: converters to custom elements (see Core Custom Elements)
 ├── generators/<name>/           optional: files made from the elements while they're edited (see Core Generators)
 ├── scripts/                     optional: Python scripts of the Scripts menu (see Python Scripts)

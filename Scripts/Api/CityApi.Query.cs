@@ -222,6 +222,8 @@ namespace Api {
                         sizes = intersection.sizes,
                         seamless = Operations.Intersections.IsSeamless(intersection),
                         seamlessActive = intersection.IsSeamless(), //only with two roads
+                        //the generation algorithm of its type (see CityElements.Types.IntersectionAlgorithms)
+                        algorithm = intersection.generator.curType?.algorithm?.name ?? CityElements.Types.IntersectionAlgorithms.DefaultName,
                         anchors = AnchorsOf(intersection.anchorManager),
                         //between each road with geometry and the next one clockwise, with their actual segments
                         sidewalks = intersection.generator.sidewalks.ConvertAll(s => new {

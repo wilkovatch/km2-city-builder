@@ -15,6 +15,7 @@ public partial class Intersection: IObjectWithState {
 
     public List<Road> roads = new List<Road>();
     public List<float> sizes = new List<float>();
+    public List<float> baseSizes = new List<float>(); //the sizes of the default algorithm, without crosswalks and size increases
     public List<float> heights = new List<float>(); //of the ends of the roads relative to the point (see RecalculateHeights)
     public int minI = -1;
 
@@ -340,9 +341,11 @@ public partial class Intersection: IObjectWithState {
         if (IsSeamless()) {
             //the roads end on the point, at its height
             heights = new List<float>();
+            baseSizes = new List<float>();
             foreach (var road in roads) {
                 road.forceRemesh = true;
                 sizes.Add(0.0f);
+                baseSizes.Add(0.0f);
                 heights.Add(0.0f);
             }
             return;
@@ -421,12 +424,67 @@ public partial class Intersection: IObjectWithState {
             }
         }
 
+        baseSizes = new List<float>(sizes);
+        ApplyAlgorithmSizes(pointCenter, mouths, groundWidths, geometryless);
+
         //add space for crosswalk (not on the roads without geometry, which have none)
+        var sizeIncrease = GetAlgorithm(out _)?.addSizeIncrease == false ? 0.0f : state.Float("sizeIncrease");
         for (int i = 0; i < roads.Count; i++) {
             var crosswalk = geometryless[i] ? 0.0f : roads[i].GetCrosswalkSize(this);
-            sizes[i] += crosswalk + roads[i].GetIntersectionAdd(this) + state.Float("sizeIncrease");
+            sizes[i] += crosswalk + roads[i].GetIntersectionAdd(this) + sizeIncrease;
         }
         RecalculateHeights(pointCenter, mouths, geometryless);
+    }
+
+    //the generation algorithm of the type (null for the built-in one, see CityElements.Types.IntersectionAlgorithms)
+    CityElements.Types.IntersectionAlgorithms.Definition GetAlgorithm(out CityElements.Types.Runtime.IntersectionType type) {
+        type = null;
+        var types = CityElements.Types.Parsers.TypeParser.GetIntersectionTypes();
+        if (types == null || !types.TryGetValue(state.Str("type", ""), out type)) return null;
+        return type.algorithm;
+    }
+
+    //the base sizes of the road ends (before their crosswalks and size increases) given by the size function of the
+    //generation algorithm of the type, if it has one: a list of numbers, in the order of the roads (a missing or invalid
+    //one keeps the size computed here)
+    void ApplyAlgorithmSizes(Vector3 pointCenter, List<RoadMouth> mouths, List<float> groundWidths, List<bool> geometryless) {
+        var algorithm = GetAlgorithm(out var type);
+        if (algorithm?.sizeFunction == null) return;
+        var host = RuntimeCalculator.Scripting.LuaScriptHost.Get();
+        var definition = GO.GetName(geo) + " (algorithm " + algorithm.name + ", size)";
+        type.FillInitialVariables(type.variableContainer, state, instanceState);
+        var ctx = new Lua.LuaTable();
+        ctx["typeName"] = state.Str("type", "");
+        ctx["name"] = GO.GetName(geo);
+        ctx["parameters"] = PropPlacerGeometry.StateTable(state);
+        ctx["instanceParameters"] = PropPlacerGeometry.StateTable(instanceState);
+        ctx["center"] = RuntimeCalculator.Scripting.LuaVectors.ToLua(pointCenter);
+        var roadsTable = new Lua.LuaTable();
+        for (int i = 0; i < roads.Count; i++) {
+            var road = roads[i];
+            var entry = new Lua.LuaTable();
+            entry["index"] = i + 1;
+            entry["name"] = GO.GetName(road);
+            entry["typeName"] = road.state.Str("type", "");
+            entry["geometryless"] = geometryless[i];
+            entry["parameters"] = PropPlacerGeometry.StateTable(road.state);
+            entry["runtime"] = PropPlacerGeometry.StateTable(road.runtimeState);
+            entry["dir"] = RuntimeCalculator.Scripting.LuaVectors.ToLua(mouths[i].dir);
+            entry["leftDir"] = RuntimeCalculator.Scripting.LuaVectors.ToLua(mouths[i].leftDir);
+            entry["groundWidth"] = groundWidths[i];
+            entry["groundScale"] = mouths[i].groundScale;
+            entry["totalWidth"] = road.GetStandardFloat("totalWidth");
+            entry["roadWidth"] = road.GetStandardFloat("roadWidth");
+            entry["crosswalkSize"] = geometryless[i] ? 0.0f : road.GetCrosswalkSize(this);
+            entry["size"] = sizes[i];
+            roadsTable[i + 1] = entry;
+        }
+        ctx["roads"] = roadsTable;
+        var result = host.Call(algorithm.sizeFunction, RuntimeCalculator.Scripting.LuaVariableView.Get(type.variableContainer), ctx, definition);
+        if (!result.TryRead<Lua.LuaTable>(out var table)) return;
+        for (int i = 0; i < roads.Count; i++) {
+            if (table[i + 1].TryRead<double>(out var size) && double.IsFinite(size) && size >= 0) sizes[i] = (float)size;
+        }
     }
 
     //the heights of the road ends: their connection height, plus for the automatic ones the height of the plane fitted
@@ -701,12 +759,19 @@ public partial class Intersection: IObjectWithState {
         forceRemesh = false;
 
         geometryless = roads.Count > 0 && roads.TrueForAll(r => r.IsGeometryless());
+        generator.algorithmExport = null;
         if (IsSeamless()) {
             UpdateRoadsThroughAndGetDirections(new List<int>(), false);
             generator.RebuildSeamless();
         } else if (geometryless) {
             UpdateRoadsThroughAndGetDirections(new List<int>(), false);
             generator.RebuildEmpty();
+        } else if (GetAlgorithm(out _) != null) {
+            //an algorithm of the core: no roads through the intersection
+            int endRoad = -1;
+            var hasRoadsThrough = GetStartAndEndRoads(ref endRoad).Count > 0 && endRoad != -1;
+            UpdateRoadsThroughAndGetDirections(new List<int>(), false);
+            generator.RebuildScripted(hasRoadsThrough);
         } else {
             int endRoad = -1;
             var startRoads = GetStartAndEndRoads(ref endRoad);

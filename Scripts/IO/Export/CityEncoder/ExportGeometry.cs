@@ -334,6 +334,11 @@ namespace CityEncoder {
             baseData.fields.SetArray("sidewalksMatch", intersection.generator.sidewalks.ConvertAll(s => s.sidesMatch).ToArray());
             baseData.mesh = GetMeshData(GO.GetObject(intersection.generator));
             baseData.fields.SetProperty("extras", GetExtras(intersection.generator.extras));
+            //the generation algorithm of the type (see CityElements.Types.IntersectionAlgorithms) and the data its script
+            //returned for the exporters
+            var algorithm = intersection.generator.curType?.algorithm;
+            baseData.fields.SetStr("algorithm", algorithm?.name ?? CityElements.Types.IntersectionAlgorithms.DefaultName);
+            if (algorithm != null) baseData.fields.SetProperty("algorithmData", intersection.generator.algorithmExport);
             elem.data = baseData;
             elem.b64v3_center = GetEncodedVector3(GO.GetPosition(intersection.point));
             var iRoadsArray = new int[intersection.roads.Count];

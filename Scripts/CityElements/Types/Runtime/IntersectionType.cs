@@ -25,6 +25,7 @@ namespace CityElements.Types.Runtime {
         public Dictionary<string, ExtraPieceCalculators> extraPiecesCalculators = new Dictionary<string, ExtraPieceCalculators>();
         public CrosswalkType crosswalkType; //null if the type has no crosswalk.json
         public readonly ExtrasType extras; //null if the type has none
+        public readonly IntersectionAlgorithms.Definition algorithm; //null for the built-in one
         public bool missingCrosswalkReported = false;
         Dictionary<(string, string), JunctionType> fallbackJunctionTypes = new Dictionary<(string, string), JunctionType>();
 
@@ -91,6 +92,7 @@ namespace CityElements.Types.Runtime {
             if (type.crosswalk != null) crosswalkType = new CrosswalkType(type, name + "_crosswalk");
             SetIndices();
             extras = ExtrasType.Create(type.settings.extras, variableContainer);
+            algorithm = IntersectionAlgorithms.Get(type.settings.algorithm, name);
         }
 
         public void SetIndices() {

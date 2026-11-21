@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 using Lua;
@@ -24,6 +25,70 @@ namespace RuntimeCalculator.Scripting {
                 var r = context.HasArgument(2) ? RandomManager.CalculatorDetRandom((int)Float(context, 2)) : RandomManager.rnd;
                 return new ValueTask<int>(context.Return(a + (float)r.NextDouble() * (b - a)));
             });
+            env["geometry"] = CreateGeometryTable();
+        }
+
+        // Geometry helpers (pure functions, on the horizontal plane: X and Z)
+
+        static LuaTable CreateGeometryTable() {
+            var geometry = new LuaTable();
+            //triangulate(outline, holes): the triangles (a flat list of 0-based indices) of a polygon with optional holes,
+            //over the outline points followed by the points of each hole, facing up as the road surface of the intersections
+            geometry["triangulate"] = new LuaFunction("triangulate", (context, ct) => {
+                var outline = Points(context.GetArgument(0), "outline");
+                var holes = new List<List<Vector3>>();
+                if (context.HasArgument(1) && context.GetArgument(1).TryRead<LuaTable>(out var holesTable)) {
+                    for (int i = 1; i <= holesTable.ArrayLength; i++) holes.Add(Points(holesTable[i], "holes[" + i + "]"));
+                }
+                var res = new LuaTable();
+                int n = 0;
+                foreach (var index in Triangulate(outline, holes)) res[++n] = index;
+                return new ValueTask<int>(context.Return(res));
+            });
+            //inside(point, polygon): whether the point is inside the polygon
+            geometry["inside"] = new LuaFunction("inside", (context, ct) => {
+                var point = context.GetArgument(0).Read<LuaVec3>().value;
+                return new ValueTask<int>(context.Return(GeometryHelper.IsPointInsidePolygon(point, Points(context.GetArgument(1), "polygon"))));
+            });
+            return geometry;
+        }
+
+        static List<Vector3> Points(LuaValue value, string what) {
+            if (!value.TryRead<LuaTable>(out var table)) throw new System.InvalidOperationException(what + " is not a list of vec3");
+            var res = new List<Vector3>();
+            for (int i = 1; i <= table.ArrayLength; i++) {
+                if (!table[i].TryRead<LuaVec3>(out var v)) throw new System.InvalidOperationException(what + "[" + i + "] is not a vec3");
+                res.Add(v.value);
+            }
+            return res;
+        }
+
+        //the constrained Delaunay triangulation of the points, keeping the triangles whose centroid is inside the outline
+        //and outside the holes
+        public static List<int> Triangulate(List<Vector3> outline, List<List<Vector3>> holes) {
+            var vertices = new List<Vector3>();
+            var edges = new List<List<int>>();
+            void AddLoop(List<Vector3> loop) {
+                var start = vertices.Count;
+                vertices.AddRange(loop);
+                for (int i = 0; i < loop.Count; i++) edges.Add(new List<int> { start + i, start + (i + 1) % loop.Count });
+            }
+            AddLoop(outline);
+            foreach (var hole in holes) AddLoop(hole);
+            var res = new List<int>();
+            if (outline.Count < 3) return res;
+            var tris = GeometryHelper.GetDelaunayTriangulation(vertices).Triangles;
+            if (tris.Length == 0) return res;
+            tris = ConstrainedDelaunay.ConstrainDelaunay(tris, vertices, edges);
+            for (int i = 0; i + 2 < tris.Length; i += 3) {
+                var centroid = (vertices[tris[i]] + vertices[tris[i + 1]] + vertices[tris[i + 2]]) / 3.0f;
+                if (!GeometryHelper.IsPointInsidePolygon(centroid, outline)) continue;
+                if (holes.Exists(h => h.Count >= 3 && GeometryHelper.IsPointInsidePolygon(centroid, h))) continue;
+                res.Add(tris[i]);
+                res.Add(tris[i + 1]);
+                res.Add(tris[i + 2]);
+            }
+            return res;
         }
 
         static float Float(LuaFunctionExecutionContext context, int index) {

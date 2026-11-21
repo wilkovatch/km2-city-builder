@@ -11,6 +11,7 @@ namespace CityElements.Types.Parsers {
         public static void Reset() {
             cachedCore = null;
             SplineCurves.Reset();
+            IntersectionAlgorithms.Reset();
             roadTypes = null;
             propsTypes = null;
             terrainPatchTypes = null;
