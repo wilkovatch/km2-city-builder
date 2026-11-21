@@ -2106,7 +2106,7 @@ public partial class CityBuilderMenuBar : Control {
         return panel.ActiveSelf() ? panel : null;
     }
 
-    void DeselectAndCloseCurrentPanel() {
+    public void DeselectAndCloseCurrentPanel() {
         DisableAllPanels(null);
         DeselectObject();
     }

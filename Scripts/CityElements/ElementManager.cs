@@ -966,6 +966,8 @@ public partial class ElementManager : Scriptable {
         MaterialManager.ClearCache();
         PresetManager.loaded = false;
 
+        //the open panel would show deleted elements (a load updates the panels before reloading them)
+        builder.DeselectAndCloseCurrentPanel();
         ArrayObject.DeselectAll();
         builder.NotifyVisibilityChange();
 

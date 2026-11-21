@@ -132,7 +132,8 @@ namespace EditorPanels {
 
         List<IntersectionGenerator.SidewalkInfo> GetSidewalks() {
             if (GetComplexElement<PresetSelector>().EditingPreset()) return new List<IntersectionGenerator.SidewalkInfo>();
-            var gen = GetCurIntersection()?.generator;
+            var intersection = GetCurIntersection();
+            var gen = intersection != null && !intersection.IsDeleted() ? intersection.generator : null; //its roads may be freed
             return gen != null ? gen.sidewalks : new List<IntersectionGenerator.SidewalkInfo>();
         }
 
