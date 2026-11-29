@@ -52,12 +52,14 @@ namespace Operations {
             return !(point.anchor is ColumnAnchor);
         }
 
-        //pivot: by default the center of what moves. The elements are recorded for undo (inside the step of the caller)
-        public static Session Begin(ElementManager manager, IEnumerable<object> elements, Vector3? pivot = null, bool record = true) {
+        //pivot: by default the center of what moves. The elements are recorded for undo (inside the step of the caller).
+        //ghosts: the ghost roads and intersections among the elements move too (a placed prefab, see Operations.Prefabs)
+        public static Session Begin(ElementManager manager, IEnumerable<object> elements, Vector3? pivot = null, bool record = true, bool ghosts = false) {
             var session = new Session();
             var selected = new HashSet<object>();
             foreach (var element in elements) {
-                if (Accepts(element)) selected.Add(element);
+                var ghost = ghosts && ((element is Road r && !r.deleted && r.ghost) || (element is Intersection i && !i.IsDeleted() && i.ghost));
+                if (ghost || Accepts(element)) selected.Add(element);
             }
             var done = new HashSet<Node3D>();
             void AddNode(Node3D node, bool rotates, MeshInstance mesh = null) {

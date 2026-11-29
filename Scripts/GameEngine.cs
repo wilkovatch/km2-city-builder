@@ -746,6 +746,8 @@ public static partial class GameEngine {
             Select,
             ScrollUp,
             ScrollDown,
+            Copy,
+            Paste,
         }
 
         public static Dictionary<KeyCommand, (Key key, Key modifier)> keyMapping = new Dictionary<KeyCommand, (Key, Key)>() {
@@ -760,6 +762,8 @@ public static partial class GameEngine {
             { KeyCommand.SaveCity, (Key.S, Key.Ctrl) },
             { KeyCommand.Undo, (Key.Z, Key.Ctrl) },
             { KeyCommand.Redo, (Key.Y, Key.Ctrl) },
+            { KeyCommand.Copy, (Key.C, Key.Ctrl) },
+            { KeyCommand.Paste, (Key.V, Key.Ctrl) },
             { KeyCommand.ZoomIn, (Key.Pageup, Key.None) },
             { KeyCommand.ZoomOut, (Key.Pagedown, Key.None) },
             { KeyCommand.ZoomInAndPan, (Key.Home, Key.None) },

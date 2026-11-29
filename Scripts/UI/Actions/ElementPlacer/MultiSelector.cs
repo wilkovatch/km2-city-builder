@@ -76,6 +76,15 @@ namespace ElementPlacer {
             if (added) SelectionChanged();
         }
 
+        //replaces the selection (e.g. with the elements just pasted)
+        public void SetSelection(IEnumerable<object> elements) {
+            selection.Clear();
+            foreach (var element in elements) {
+                if (Operations.GroupTransform.Accepts(element) && !selection.Contains(element)) selection.Add(element);
+            }
+            SelectionChanged();
+        }
+
         void Toggle(object element) {
             if (!selection.Remove(element)) selection.Add(element);
             SelectionChanged();

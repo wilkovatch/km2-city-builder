@@ -492,17 +492,43 @@ namespace History {
             }
         }
 
-        static T GetAlive<T>(int id) where T : class {
+        //the element an id of a capture refers to (null if none): the registry ids for undo (the default), the indices in
+        //the arrays of a prefab when it is placed (see Operations.Prefabs)
+        public delegate object Resolver(ElementKind kind, int id);
+
+        //the element kind of a saved reference kind (see ReferenceKind)
+        public static ElementKind? KindOfReference(string kind) {
+            switch (kind) {
+                case "road": return ElementKind.Road;
+                case "intersection": return ElementKind.Intersection;
+                case "terrainPatch": return ElementKind.TerrainPatch;
+                case "buildingLine": return ElementKind.BuildingLine;
+                case "polygonalBuilding": return ElementKind.PolygonalBuilding;
+                case "customElement": case "lowLevel": return ElementKind.CustomElement;
+                default: return null;
+            }
+        }
+
+        //the resolver of the current Apply (null: the registry)
+        static Resolver resolver = null;
+
+        static T GetAlive<T>(ElementKind kind, int id) where T : class {
             if (id < 0) return null;
-            var res = ElementRegistry.Get<T>(id);
+            var res = (resolver != null ? resolver(kind, id) : ElementRegistry.Get(id)) as T;
             return res != null && IsAlive(res) ? res : null;
+        }
+
+        static object GetSource(IO.SavedCity.ElementReference source) {
+            var kind = KindOfReference(source.kind);
+            if (resolver != null && !kind.HasValue) return null;
+            return GetAlive<object>(kind ?? ElementKind.Road, source.id);
         }
 
         static List<TerrainPoint> GetPoints(int[] ids) {
             var res = new List<TerrainPoint>();
             if (ids == null) return res;
             foreach (var id in ids) {
-                var p = GetAlive<TerrainPoint>(id);
+                var p = GetAlive<TerrainPoint>(ElementKind.TerrainPoint, id);
                 if (p != null && !res.Contains(p)) res.Add(p);
             }
             return res;
@@ -523,8 +549,19 @@ namespace History {
             return state;
         }
 
-        //updates an existing element in place, so that the references from the other elements stay valid
-        public static object Apply(object element, ElementKind kind, string json, ElementManager manager) {
+        //updates an existing element in place, so that the references from the other elements stay valid; the ids it
+        //references are resolved by the resolver (by default the registry ids)
+        public static object Apply(object element, ElementKind kind, string json, ElementManager manager, Resolver resolver = null) {
+            var previous = ElementSnapshot.resolver;
+            ElementSnapshot.resolver = resolver;
+            try {
+                return ApplyResolved(element, kind, json, manager);
+            } finally {
+                ElementSnapshot.resolver = previous;
+            }
+        }
+
+        static object ApplyResolved(object element, ElementKind kind, string json, ElementManager manager) {
             switch (kind) {
                 case ElementKind.CityProperties: {
                     var cp = (CityProperties)element;
@@ -553,8 +590,8 @@ namespace History {
                     road.RestorePoints(points, r.pointRotations != null ? States.SerializableVector2.GetRuntimeList(r.pointRotations) : null);
                     road.SetState(Changed(r.state));
                     road.instanceState = Changed(r.instanceState);
-                    road.startIntersection = GetAlive<Intersection>(r.startIntersectionId);
-                    road.endIntersection = GetAlive<Intersection>(r.endIntersectionId);
+                    road.startIntersection = GetAlive<Intersection>(ElementKind.Intersection, r.startIntersectionId);
+                    road.endIntersection = GetAlive<Intersection>(ElementKind.Intersection, r.endIntersectionId);
                     road.ghost = r.ghost;
                     road.ApplyGhost();
                     road.forceRemesh = true;
@@ -570,7 +607,7 @@ namespace History {
                     intersection.roads.Clear();
                     if (i.roads != null) {
                         foreach (var roadId in i.roads) {
-                            var road = GetAlive<Road>(roadId);
+                            var road = GetAlive<Road>(ElementKind.Road, roadId);
                             if (road != null && !intersection.roads.Contains(road)) intersection.roads.Add(road);
                         }
                     }
@@ -625,15 +662,15 @@ namespace History {
                     if (!string.IsNullOrEmpty(e.name)) GO.SetName(customElement, e.name);
                     var origin = customElement.GetCenter();
                     var customElementState = Changed(e.state);
-                    var newPoints = CustomElementPoints(e.points, customElementState, customElement, token => GetAlive<TerrainPoint>((int)token), origin);
+                    var newPoints = CustomElementPoints(e.points, customElementState, customElement, token => GetAlive<TerrainPoint>(ElementKind.TerrainPoint, (int)token), origin);
                     var vertices = new List<TerrainPoint>();
                     if (e.meshVertices != null) {
-                        foreach (var vid in e.meshVertices) vertices.Add(GetAlive<TerrainPoint>(vid) ?? customElement.CreatePoint(origin));
+                        foreach (var vid in e.meshVertices) vertices.Add(GetAlive<TerrainPoint>(ElementKind.TerrainPoint, vid) ?? customElement.CreatePoint(origin));
                     }
                     var uvs = e.uvs != null ? States.SerializableVector2.GetRuntimeList(e.uvs) : new List<Vector2>();
-                    object source = e.source.HasValue ? GetAlive<object>(e.source.Value.id) : null;
+                    object source = e.source.HasValue ? GetSource(e.source.Value) : null;
                     customElement.RestoreFromSnapshot(customElementState, newPoints, vertices, new List<int>(e.triangles ?? new int[0]), uvs,
-                        GetAlive<CustomElement>(e.containerId), source);
+                        GetAlive<CustomElement>(ElementKind.CustomElement, e.containerId), source);
                     return customElement;
                 }
                 default:
@@ -655,29 +692,29 @@ namespace History {
         static IAnchorable ResolveAnchor(IO.SavedCity.TerrainPoint inPoint) {
             IAnchorable anchor = null;
             if (inPoint.linkType == IO.SavedCity.LinkType.Centre) {
-                var intersection = GetAlive<Intersection>(inPoint.elementId);
+                var intersection = GetAlive<Intersection>(ElementKind.Intersection, inPoint.elementId);
                 if (intersection != null) anchor = new IntersectionAnchor(intersection);
             } else if (inPoint.linkType != IO.SavedCity.LinkType.None) {
                 if (inPoint.elementType != IO.SavedCity.LinkElementType.TerrainPoint) {
                     List<TerrainAnchor> anchors = null;
                     if (inPoint.elementType == IO.SavedCity.LinkElementType.Road) {
-                        anchors = GetAlive<Road>(inPoint.elementId)?.anchorManager.GetTerrainAnchors();
+                        anchors = GetAlive<Road>(ElementKind.Road, inPoint.elementId)?.anchorManager.GetTerrainAnchors();
                     } else if (inPoint.elementType == IO.SavedCity.LinkElementType.Intersection) {
-                        anchors = GetAlive<Intersection>(inPoint.elementId)?.anchorManager.GetTerrainAnchors();
+                        anchors = GetAlive<Intersection>(ElementKind.Intersection, inPoint.elementId)?.anchorManager.GetTerrainAnchors();
                     }
                     if (anchors != null) {
                         if (inPoint.anchorIndex == -1) anchor = TerrainAnchorLineManager.FindMatching(inPoint.position.GetVector(), anchors);
                         else if (inPoint.anchorIndex < anchors.Count) anchor = anchors[inPoint.anchorIndex];
                     }
                 } else if (inPoint.linkType == IO.SavedCity.LinkType.Point) {
-                    var master = GetAlive<TerrainPoint>(inPoint.elementId);
+                    var master = GetAlive<TerrainPoint>(ElementKind.TerrainPoint, inPoint.elementId);
                     if (master != null) anchor = new PointAnchor(master);
                 } else if (inPoint.linkType == IO.SavedCity.LinkType.Column) {
-                    var master = GetAlive<TerrainPoint>(inPoint.elementId);
+                    var master = GetAlive<TerrainPoint>(ElementKind.TerrainPoint, inPoint.elementId);
                     if (master != null) anchor = new ColumnAnchor(master, inPoint.position.GetVector().Y);
                 } else {
-                    var linkedPoint1 = GetAlive<TerrainPoint>(inPoint.elementId);
-                    var linkedPoint2 = GetAlive<TerrainPoint>(inPoint.anchorIndex);
+                    var linkedPoint1 = GetAlive<TerrainPoint>(ElementKind.TerrainPoint, inPoint.elementId);
+                    var linkedPoint2 = GetAlive<TerrainPoint>(ElementKind.TerrainPoint, inPoint.anchorIndex);
                     if (linkedPoint1 != null && linkedPoint2 != null) {
                         anchor = new LineAnchor(linkedPoint1.GetObject(), linkedPoint2.GetObject(), inPoint.percent);
                     }

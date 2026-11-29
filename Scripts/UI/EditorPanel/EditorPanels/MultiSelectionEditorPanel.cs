@@ -8,7 +8,7 @@ namespace EditorPanels {
     //to transform them with, and what can be done to all of them
     public class MultiSelectionEditorPanel : EditorPanel {
         EditorPanelElements.Label countLabel;
-        EditorPanelElements.Button copyButton, deleteButton, clearButton;
+        EditorPanelElements.Button copyButton, copySelectionButton, pasteButton, deleteButton, clearButton;
 
         ElementPlacer.MultiSelector Selector => builder.multiSelector;
 
@@ -28,6 +28,9 @@ namespace EditorPanels {
             p0.IncreaseRow();
             copyButton = p0.AddButton(SM.Get("COPY_PROPERTIES_FROM"), CopyProperties, 1.5f, SM.Get("MS_COPY_PROPERTIES_TOOLTIP"));
             p0.IncreaseRow();
+            copySelectionButton = p0.AddButton(SM.Get("COPY"), () => { builder.CopySelection(); Refresh(); }, 0.75f, SM.Get("MS_COPY_TOOLTIP"));
+            pasteButton = p0.AddButton(SM.Get("PASTE"), builder.Paste, 0.75f, SM.Get("MS_PASTE_TOOLTIP"));
+            p0.IncreaseRow();
             deleteButton = p0.AddButton(SM.Get("MS_DELETE"), Delete, 0.75f);
             p0.AddButton(SM.Get("CLOSE"), Terminate, 0.75f);
             p0.IncreaseRow();
@@ -38,6 +41,8 @@ namespace EditorPanels {
             var count = Selector.Selection.Count;
             countLabel.SetValue(SM.Get(count == 1 ? "MS_SELECTED_SING" : "MS_SELECTED_PLUR").Replace("$NUMBER", count.ToString()));
             copyButton.SetInteractable(count > 0);
+            copySelectionButton.SetInteractable(count > 0);
+            pasteButton.SetInteractable(builder.clipboard != null);
             deleteButton.SetInteractable(count > 0);
             clearButton.SetInteractable(count > 0);
         }

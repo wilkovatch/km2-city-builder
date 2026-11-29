@@ -83,6 +83,8 @@ public static class ControlsHelpDialog {
         Row(shortcuts, Binding(KeyCommand.SaveCity), "SAVE_CITY");
         Row(shortcuts, Binding(KeyCommand.Undo), "UNDO");
         Row(shortcuts, Binding(KeyCommand.Redo), "REDO");
+        Row(shortcuts, Binding(KeyCommand.Copy), "COPY");
+        Row(shortcuts, Binding(KeyCommand.Paste), "PASTE");
         Row(shortcuts, Binding(KeyCommand.CreateRoad), "CREATE_ROAD");
         Row(shortcuts, Binding(KeyCommand.CreateTerrainPatch), "CREATE_TERRAIN_PATCH");
         Row(shortcuts, Binding(KeyCommand.CreateBuildingLine), "CREATE_BUILDING_LINE");

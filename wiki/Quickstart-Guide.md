@@ -161,6 +161,7 @@ The rotation blends along the curve from point to point, and a road type can dis
 | Ctrl+E | Create a building line |
 | Ctrl+S | Save the city |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+C / Ctrl+V | Copy the selected elements / paste them (see *Editing several elements* in the guides) |
 | Escape | End editing (deselect the object and close its panel) |
 | Delete | Delete the selected object or point |
 | M | Enter the position of the selected point or object by hand |

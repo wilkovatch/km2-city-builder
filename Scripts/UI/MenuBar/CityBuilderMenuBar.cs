@@ -51,6 +51,9 @@ public partial class CityBuilderMenuBar : Control {
     public ElementPlacer.OutlinePicker outlinePicker;
     public ElementPlacer.SidewalkPicker sidewalkPicker; //the click mode while an intersection is edited
     public ElementPlacer.MultiSelector multiSelector;
+    public ElementPlacer.PrefabPlacer prefabPlacer;
+    //the elements copied with Edit->Copy (kept until the next copy, for the cities of the same core)
+    public Operations.Prefab clipboard;
 
     public TerrainClick terrainClick;
     public FileBrowserHelper fileBrowser;
@@ -131,6 +134,7 @@ public partial class CityBuilderMenuBar : Control {
         outlinePicker = new ElementPlacer.OutlinePicker(this);
         sidewalkPicker = new ElementPlacer.SidewalkPicker(() => intersectionEditorPanel.intersection, intersectionEditorPanel.PickSidewalk);
         multiSelector = new ElementPlacer.MultiSelector(this);
+        prefabPlacer = new ElementPlacer.PrefabPlacer(this) { onPlaced = SelectPasted };
 
         /*fileBrowser = gameObject.AddComponent<FileBrowserHelper>();
         fileBrowser.builder = this;
@@ -186,9 +190,10 @@ public partial class CityBuilderMenuBar : Control {
             OpenMultiSelection
         };
         actions = Recorded(entries, actions);
-        //undo and redo must not run inside a transaction
-        entries.InsertRange(0, new List<string> { SM.Get("UNDO"), SM.Get("REDO"), MenuBar.Divider });
-        actions.InsertRange(0, new List<System.Action> { Undo, Redo, null });
+        //undo and redo must not run inside a transaction; a copy changes nothing, a paste starts a placement
+        entries.InsertRange(0, new List<string> { SM.Get("UNDO"), SM.Get("REDO"), MenuBar.Divider, SM.Get("COPY"), SM.Get("PASTE"), MenuBar.Divider });
+        actions.InsertRange(0, new List<System.Action> { Undo, Redo, null, CopySelection, RecordedAction(SM.Get("PASTE"), Paste), null });
+        const int copyEntry = 3, pasteEntry = 4;
         //starts a pick over the open editor (the copy is the undo step), and an editing setting
         entries.AddRange(new List<string> { SM.Get("COPY_PROPERTIES_FROM"), MenuBar.Divider, SM.Get("SNAP_TO_GRID") });
         actions.AddRange(new List<System.Action> { StartPropertyCopy, null, ToggleSnapping });
@@ -199,6 +204,8 @@ public partial class CityBuilderMenuBar : Control {
         menuBar.SetOnOpen(editMenuIndex, () => {
             menuBar.EnableEntry(editMenuIndex, 0, !noCity && History.UndoManager.CanUndo);
             menuBar.EnableEntry(editMenuIndex, 1, !noCity && History.UndoManager.CanRedo);
+            menuBar.EnableEntry(editMenuIndex, copyEntry, !noCity && GetCopyTargets().Count > 0);
+            menuBar.EnableEntry(editMenuIndex, pasteEntry, !noCity && clipboard != null);
             menuBar.SetEntryChecked(editMenuIndex, snapEntry, Snapping.Enabled);
         });
 
@@ -1370,6 +1377,52 @@ public partial class CityBuilderMenuBar : Control {
         ShowPanel(multiSelectionEditorPanel);
     }
 
+    // Copy and paste (see Operations.Prefabs)
+
+    //what Edit->Copy copies: the multiple selection, otherwise the element of the open editor
+    List<object> GetCopyTargets() {
+        var res = new List<object>();
+        if (multiSelector.IsActive()) {
+            res.AddRange(multiSelector.Selection);
+        } else {
+            var target = GetActivePanel()?.GetUndoTarget();
+            if (Operations.GroupTransform.Accepts(target)) res.Add(target);
+        }
+        return res;
+    }
+
+    public void CopySelection() {
+        if (noCity) return;
+        var targets = GetCopyTargets();
+        var prefab = targets.Count > 0 ? Operations.Prefabs.Capture(helper.elementManager, targets) : null;
+        if (prefab == null || prefab.ElementCount == 0) {
+            CreateAlert(SM.Get("WARNING"), SM.Get("PREFAB_NOTHING_TO_COPY"), SM.Get("OK"));
+            return;
+        }
+        clipboard = prefab;
+        var message = SM.Get(prefab.cutLinks > 0 ? "PREFAB_COPIED_CUT" : "PREFAB_COPIED")
+            .Replace("$NUMBER", prefab.ElementCount.ToString()).Replace("$LINKS", prefab.cutLinks.ToString());
+        GameEngine.Print(message);
+    }
+
+    //starts placing the copied elements (ElementPlacer.PrefabPlacer)
+    public void Paste() {
+        if (noCity || clipboard == null) return;
+        var error = Operations.Prefabs.GetPlaceError(clipboard);
+        if (error != Operations.Prefabs.PlaceError.None) {
+            CreateAlert(SM.Get("WARNING"), SM.Get("PREFAB_ERROR_" + error.ToString().ToUpperInvariant()).Replace("$CORE", clipboard.core), SM.Get("OK"));
+            return;
+        }
+        DeselectAndCloseCurrentPanel();
+        prefabPlacer.Start(clipboard);
+    }
+
+    //the pasted elements become the multiple selection, to be moved further
+    void SelectPasted(List<object> placed) {
+        OpenMultiSelection();
+        multiSelector.SetSelection(placed);
+    }
+
     //the element of the open editor whose properties can be replaced with those of another one (see
     //Operations.Properties): the element edited, or the building of the building editor
     object GetPropertyCopyTarget() {
@@ -2147,10 +2200,12 @@ public partial class CityBuilderMenuBar : Control {
     public override void _Process(double delta) {
         if (snappingIndicator != null) snappingIndicator.Visible = Snapping.Enabled;
         listHighlight.Update(gizmo);
+        prefabPlacer?.Update();
         if (Api.ScriptRunner.IsRunning) return; //the editor is locked while a script runs
         if (Input.GetInputStart(KeyCommand.Close)) {
             //Escape ends a picker first, keeping its panel open
-            if (elementPicker.IsActive()) elementPicker.Stop();
+            if (prefabPlacer.IsActive()) prefabPlacer.Stop();
+            else if (elementPicker.IsActive()) elementPicker.Stop();
             else if (outlinePicker.IsActive()) outlinePicker.Stop();
             else if (referencePicker.IsActive()) referencePicker.Stop();
             else if (!transformPropertiesEditorPanel.CancelAttachment() && !customElementEditorPanel.CancelPointAttachment()) History.UndoManager.Record(SM.Get("CLOSE"), DeselectAndCloseCurrentPanel);
@@ -2186,6 +2241,12 @@ public partial class CityBuilderMenuBar : Control {
             }
             else if (Input.GetInputStart(KeyCommand.ToggleSnapping)) {
                 ToggleSnapping();
+            }
+            else if (Input.GetInputStart(KeyCommand.Copy)) {
+                CopySelection();
+            }
+            else if (Input.GetInputStart(KeyCommand.Paste)) {
+                History.UndoManager.Record(SM.Get("PASTE"), Paste);
             }
         }
     }
