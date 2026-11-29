@@ -48,7 +48,7 @@ namespace Operations {
             var templatesPath = Path.Combine(PathHelper.BasePath(), "Files", "cores", core, "templates");
             Directory.CreateDirectory(folder);
             PathHelper.DirectoryCopy(Path.Combine(templatesPath, "_common"), folder);
-            PathHelper.DirectoryCopy(templateFolder, folder);
+            PathHelper.DirectoryCopy(templateFolder, folder, true); //the template's own files replace the common ones
             var savedCity = new IO.SavedCity.SavedCity();
             savedCity.heightmapResolution = heightmapResolution;
             savedCity.terrainSize = terrainSize;

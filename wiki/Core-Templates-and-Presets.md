@@ -7,7 +7,7 @@ templates/
 ├── _common/                  copied into every new city, first
 │   ├── preferences.json
 │   └── ...                   shared assets (optional)
-├── <Template1>/              copied after _common
+├── <Template1>/              copied after _common (its files replace the common ones of the same name)
 │   ├── presets.json
 │   └── cityProperties.json   initial city properties (optional)
 └── <Template2>/

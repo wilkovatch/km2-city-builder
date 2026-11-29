@@ -157,15 +157,16 @@ public static class PathHelper {
         return parts[parts.Length - 1].ToLower();
     }
 
-    public static void DirectoryCopy(string src, string dst) {
+    //overwrite: the files of src replace the ones already in dst (otherwise an existing file is an error)
+    public static void DirectoryCopy(string src, string dst, bool overwrite = false) {
         var dir = new DirectoryInfo(src);
         foreach (var file in dir.GetFiles()) {
-            file.CopyTo(Path.Combine(dst, file.Name), false);
+            file.CopyTo(Path.Combine(dst, file.Name), overwrite);
         }
         foreach (var subdir in dir.GetDirectories()) {
             var dstSubdir = Path.Combine(dst, subdir.Name);
             Directory.CreateDirectory(dstSubdir);
-            DirectoryCopy(subdir.FullName, dstSubdir);
+            DirectoryCopy(subdir.FullName, dstSubdir, overwrite);
         }
     }
 

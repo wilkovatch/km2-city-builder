@@ -111,7 +111,7 @@ A missing key is shown as the key itself and logged, which makes missing strings
 
 ## `templates/`
 
-A new city is created by copying `templates/_common/` and then the chosen template folder into the city folder, and writing an empty `city.json.gz` (with the initial city properties of the template's `cityProperties.json`, if any). Users can add their own templates in `Files/custom/templates/<CoreName>/<name>/`. See [Core Templates and Presets](Core-Templates-and-Presets).
+A new city is created by copying `templates/_common/` and then the chosen template folder into the city folder (a file of the template replaces the common file of the same name), and writing an empty `city.json.gz` (with the initial city properties of the template's `cityProperties.json`, if any). Users can add their own templates in `Files/custom/templates/<CoreName>/<name>/`. See [Core Templates and Presets](Core-Templates-and-Presets).
 
 ## `baseCommon/`
 
