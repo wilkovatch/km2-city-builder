@@ -45,7 +45,8 @@ namespace EditorPanels {
 
                     pS.AddPresetLoadDropdown(p, SM.Get("BUILDING_PRESET"), true, "building", SetBuildingsState, null, SetDefaultState);
 
-                    var placementModes = new List<string> { SM.Get("BL_PM_NONE"), SM.Get("BL_PM_POINT"), SM.Get("BL_PM_DIVPOINT") };
+                    var placementModes = new List<string> { SM.Get("BL_PM_NONE"), SM.Get("BL_PM_POINT"), SM.Get("BL_PM_DIVPOINT"),
+                        SM.Get("PM_ADD_AFTER_SELECTED"), SM.Get("PM_ADD_BEFORE_SELECTED") };
                     pointPlacementModeDropdown = p.AddDropdown(SM.Get("BL_POINT_PLACEMENT_MODE"), placementModes, LoadPointPlacementMode, w);
                     p.IncreaseRow();
 

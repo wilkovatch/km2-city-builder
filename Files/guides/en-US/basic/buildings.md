@@ -28,7 +28,7 @@ To make a single building with its own shape, use a polygonal building (see belo
 2. Click to place its corners, going around the building in either direction. You can place them on the anchors along roads and terrain patches, or on existing points.
 3. In the **Properties** tab, set the height and choose a roof texture.
 
-The outline goes through the points in the order you placed them, and it is always closed (from the last point back to the first). It can have inward corners, like an L-shaped building, and the facades always face outwards. To add a corner in the middle of a wall, click on its edge.
+The outline goes through the points in the order you placed them, and it is always closed (from the last point back to the first). It can have inward corners, like an L-shaped building, and the facades always face outwards. To add a corner in the middle of a wall, click on its edge. To add corners elsewhere, use **Add after selected** (or **Add before selected**) in **Point placement mode**, as for the building lines.
 
 All the walls share one facade: click **Side properties** to edit it. To give each wall its own facade, check **Individual sides**, select the wall in the **Sides** list and click **Edit side**.
 
@@ -45,6 +45,7 @@ Older cities made single buildings with the **Front only** option of the buildin
 ## Reshaping a line
 
 - To add a point in the middle of a line, set **Point placement mode** to **Point** (or **Dividing point**) and click on the line, between two of its points.
+- To add points next to a point of the line, set the mode to **Add after selected** (or **Add before selected**), click the point to select it (it turns yellow), then click where the new points go. Each new point becomes the selected one, so clicking again adds the next point after it (before it), in order.
 - To cut a line in two, click **Split**, then click a point that is not one of its ends, or anywhere on the line, where a point is added. Each building keeps its settings. Press Escape to cancel.
 - To join two lines, click **Join with...** and then click the other line, which is outlined in green if it can be joined. They are joined at their closest ends. If those ends are apart, a new building fills the gap.
 

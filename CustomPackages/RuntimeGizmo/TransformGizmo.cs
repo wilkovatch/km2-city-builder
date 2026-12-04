@@ -143,7 +143,7 @@ namespace RuntimeGizmos {
         public override void _Process(double delta) {
             myCamera = GetViewport().GetCamera3D();
             if (myCamera == null) return;
-            var mouseScreenPosition = GetViewport().GetMousePosition();
+            var mouseScreenPosition = GameEngine.Input.MousePosition(GetViewport()); //the simulated cursor of the self-tests
             mouseScreenDelta = mouseScreenPosition - lastMouseScreenPosition;
             lastMouseScreenPosition = mouseScreenPosition;
             PruneTargets();
@@ -199,7 +199,7 @@ namespace RuntimeGizmos {
         }
 
         (Vector3 origin, Vector3 direction) GetMouseRay() {
-            var mousePosition = GetViewport().GetMousePosition();
+            var mousePosition = GameEngine.Input.MousePosition(GetViewport()); //the simulated cursor of the self-tests
             return (myCamera.ProjectRayOrigin(mousePosition), myCamera.ProjectRayNormal(mousePosition));
         }
 

@@ -26,9 +26,10 @@ namespace Operations {
         }
 
         //obj is what was clicked: an anchor, an existing terrain point, a point link or nothing (the terrain).
-        //pointOnly: false follows the anchors from the previous anchor to the clicked one
-        public static TerrainPoint AddPerimeterPoint(TerrainPatch patch, Node3D obj, Vector3 point, bool pointOnly) {
-            return patch.AddPerimeterPoint(obj, point, pointOnly);
+        //pointOnly: false follows the anchors from the previous anchor to the clicked one (not with an index)
+        //index: where the point goes in the perimeter (-1: at the end)
+        public static TerrainPoint AddPerimeterPoint(TerrainPatch patch, Node3D obj, Vector3 point, bool pointOnly, int index = -1) {
+            return patch.AddPerimeterPoint(obj, point, pointOnly, index);
         }
 
         public static void AddInternalPoint(TerrainPatch patch, Node3D obj, Vector3 point) {

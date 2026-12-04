@@ -112,12 +112,26 @@ namespace ElementPlacer {
                 if (hits[0].HasValue) drawing.ConnectToHandle((Node3D)hits[0].Value.collider, AtStart);
             } else {
                 if (hits[1].HasValue) {
-                    drawing.AddPoint(hits[1].Value.point, GetNewPointIndex(target));
+                    var index = GetNewPointIndex(target);
+                    var count = GetRoad().points.Count;
+                    drawing.AddPoint(hits[1].Value.point, index);
                     onGround = true;
+                    //the new point is the selected one, so the next clicks add a chain of points in order (after the
+                    //gizmo, which deselects on a click on the terrain)
+                    if (IsInsert && GetRoad().points.Count > count) SelectDelayed(GetRoad().points[index]);
                 }
             }
             //a raised point (or a road started with the terrain hidden) would be put back on the ground
             if (PlacementHeight.TurnsOffProjection(wasEmpty && GetRoad().points.Count > 0, onGround)) DisableProjection(GetRoad());
+        }
+
+        void SelectDelayed(Node3D point) {
+            manager.builder.DoDelayed(() => {
+                if (GO.IsNull(point) || placementMode == PlacementMode.None) return;
+                var gizmo = manager.builder.gizmo;
+                gizmo.ClearTargets();
+                gizmo.AddTarget(point);
+            });
         }
 
         void DisableProjection(Road road) {

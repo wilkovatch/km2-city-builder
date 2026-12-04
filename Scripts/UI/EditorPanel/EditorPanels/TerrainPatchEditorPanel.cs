@@ -34,7 +34,8 @@ namespace EditorPanels {
 
                 tS.AddTypeDropdown(p, SM.Get("TERRAIN_PATCH_TYPE"), w);
 
-                var placementModes = new List<string> { SM.Get("TP_PM_NONE"), SM.Get("TP_PM_PERIMETER"), SM.Get("TP_PM_INTERNAL") };
+                var placementModes = new List<string> { SM.Get("TP_PM_NONE"), SM.Get("TP_PM_PERIMETER"), SM.Get("TP_PM_INTERNAL"),
+                    SM.Get("PM_ADD_AFTER_SELECTED"), SM.Get("PM_ADD_BEFORE_SELECTED") };
                 pointPlacementModeDropdown = p.AddDropdown(SM.Get("TP_POINT_PLACEMENT_MODE"), placementModes, LoadPointPlacementMode, 1.5f);
                 p.IncreaseRow();
 

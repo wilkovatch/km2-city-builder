@@ -57,7 +57,7 @@ namespace EditorPanels {
                 pS.AddPresetLoadAndSaveDropdown(p, SM.Get("ROAD_PRESET"), true, "road", setter, getter, false, null, null, null, w);
 
                 var placementModes = new List<string> { SM.Get("RD_PM_NONE"), SM.Get("RD_PM_ADD"), SM.Get("RD_PM_ADD_BEFORE_FIRST"),
-                    SM.Get("RD_PM_INSERT"), SM.Get("RD_PM_INSERT_BEFORE"), SM.Get("RD_PM_SPLIT") };
+                    SM.Get("PM_ADD_AFTER_SELECTED"), SM.Get("PM_ADD_BEFORE_SELECTED"), SM.Get("RD_PM_SPLIT") };
                 pointPlacementModeDropdown = p.AddDropdown(SM.Get("RD_POINT_PLACEMENT_MODE"), placementModes, LoadPointPlacementMode, w);
                 if (pS.EditingPreset()) pointPlacementModeDropdown.SetInteractable(false);
                 p.IncreaseRow();

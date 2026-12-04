@@ -27,9 +27,10 @@ namespace Operations {
         }
 
         //obj is what was clicked: an anchor, an existing terrain point, a point link or nothing (the terrain).
-        //pointOnly: false follows the anchors from the previous anchor to the clicked one
-        public static TerrainPoint AddPoint(PolygonalBuilding building, Node3D obj, Vector3 point, bool pointOnly = true) {
-            return building.AddPoint(obj, point, pointOnly);
+        //pointOnly: false follows the anchors from the previous anchor to the clicked one (not with an index)
+        //index: where the point goes in the outline (-1: at the end)
+        public static TerrainPoint AddPoint(PolygonalBuilding building, Node3D obj, Vector3 point, bool pointOnly = true, int index = -1) {
+            return building.AddPoint(obj, point, pointOnly, index);
         }
 
         //inserts a free point in the building, in the edge closest to the position (or before the point at the index);

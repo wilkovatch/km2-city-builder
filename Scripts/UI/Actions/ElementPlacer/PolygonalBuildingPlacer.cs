@@ -7,23 +7,29 @@ using RaycastHit = GameEngine.Raycast.RaycastHit;
 
 namespace ElementPlacer {
     //Adds the clicked points to a polygonal building (on the anchors, on existing points or on the terrain), at the end of
-    //its outline, or in the edge clicked
+    //its outline (or next to its selected point), or in the edge clicked
     public class PolygonalBuildingPlacer : TerrainAction {
         public PolygonalBuilding curBuilding = null;
         ElementManager manager;
 
         public enum PlacementMode {
             None,
-            Point
+            Point,
+            AddAfterSelected, //points next to the selected one
+            AddBeforeSelected
         }
 
         public PlacementMode placementMode = PlacementMode.Point;
+        public readonly SelectedPointInsertion insertion = new SelectedPointInsertion();
+
+        bool IsInsert => placementMode == PlacementMode.AddAfterSelected || placementMode == PlacementMode.AddBeforeSelected;
 
         public PolygonalBuildingPlacer(ElementManager manager) {
             this.manager = manager;
         }
 
         public void SetBuilding(PolygonalBuilding building) {
+            insertion.Set(null);
             curBuilding = GO.IsNull(building) ? null : building;
         }
 
@@ -34,8 +40,12 @@ namespace ElementPlacer {
         }
 
         bool Guards(List<RaycastHit?> hits) {
+            var points = IsInsert ? GetBuilding(false)?.GetPointsComponents() : null;
+            insertion.Update(IsInsert, points);
             if (placementMode == PlacementMode.None) return false;
             if (!hits[0].HasValue && !hits[1].HasValue && !hits[2].HasValue) return false;
+            //nothing selected to add the points next to (the click can select a point)
+            if (IsInsert && !insertion.Handles(GetHit(hits), points)) return false;
             ShowOnMap(hits);
             if (!Input.GetInputStart(KeyCommand.Select)) return false;
             return true;
@@ -51,8 +61,12 @@ namespace ElementPlacer {
             var hit = GetHit(hits);
             var building = GetBuilding();
             var firstPoint = building.GetPointCount() == 0;
+            if (IsInsert) {
+                insertion.Click(hit, building.GetPointsComponents(), placementMode == PlacementMode.AddAfterSelected,
+                    (obj, position) => Operations.PolygonalBuildings.InsertOnClickedSegment(building, obj, position),
+                    (obj, position, index) => Operations.PolygonalBuildings.AddPoint(building, obj, position, true, index));
             //a click on an edge of the building inserts a point in it, any other one adds a point at the end
-            if (Operations.PolygonalBuildings.InsertOnClickedSegment(building, (Node3D)hit.collider, hit.point) == null) {
+            } else if (Operations.PolygonalBuildings.InsertOnClickedSegment(building, (Node3D)hit.collider, hit.point) == null) {
                 Operations.PolygonalBuildings.AddPoint(building, (Node3D)hit.collider, hit.point, !Input.GetInputPressed(KeyCommand.Modifier2));
             }
             //a raised point (on the ground hit), or a building started with the terrain hidden, would be put back on the ground

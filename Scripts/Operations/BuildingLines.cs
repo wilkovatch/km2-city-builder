@@ -21,9 +21,10 @@ namespace Operations {
         }
 
         //obj is what was clicked: an anchor, an existing terrain point, a point link or nothing (the terrain).
-        //pointOnly: false follows the anchors from the previous anchor to the clicked one
-        public static TerrainPoint AddPoint(BuildingLine line, Node3D obj, Vector3 point, bool pointOnly, bool dividing) {
-            var newPoint = line.AddPoint(obj, point, pointOnly);
+        //pointOnly: false follows the anchors from the previous anchor to the clicked one (not with an index)
+        //index: where the point goes in the line (-1: at the end)
+        public static TerrainPoint AddPoint(BuildingLine line, Node3D obj, Vector3 point, bool pointOnly, bool dividing, int index = -1) {
+            var newPoint = line.AddPoint(obj, point, pointOnly, index);
             if (newPoint != null) newPoint.dividing = dividing;
             return newPoint;
         }

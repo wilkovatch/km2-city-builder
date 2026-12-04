@@ -73,10 +73,17 @@ public static class AddTerrainPointToSequence {
         return best;
     }
 
+    //insertAt: the index the point goes at (the clicked point alone, not the anchors leading to it), -1 at the end
     public static TerrainPoint AddPoint(List<TerrainPoint> sequencePoints, ref TerrainAnchor curAnchor, GameObject container,
         IGroundable gnd, System.Action postAdd, System.Action post, System.Action setGroundable,
-        GameObject obj, Vector3 point, bool pointOnly = false) {
+        GameObject obj, Vector3 point, bool pointOnly = false, int insertAt = -1) {
 
+        if (insertAt > sequencePoints.Count) return null;
+        if (insertAt >= 0) pointOnly = true;
+        void Put(TerrainPoint added) {
+            if (insertAt >= 0) sequencePoints.Insert(insertAt, added);
+            else sequencePoints.Add(added);
+        }
         TerrainPoint res = null;
         var anchor = obj == null ? null : GS.FindRecursive<TerrainAnchor>(obj);
         var lastI = sequencePoints.Count - 1;
@@ -99,10 +106,10 @@ public static class AddTerrainPointToSequence {
             } else {
                 if (p == null) {
                     res = TerrainPoint.Create(anchor.GetPoint(), gnd, container, anchor);
-                    sequencePoints.Add(res);
+                    Put(res);
                     postAdd?.Invoke();
                 } else {
-                    sequencePoints.Add(p);
+                    Put(p);
                     postAdd?.Invoke();
                     p.Select(true);
                     p.AddLink(gnd);
@@ -125,14 +132,14 @@ public static class AddTerrainPointToSequence {
                     index = SegmentInsertIndex(sequencePoints, pPrev, pNext);
                 }
                 res = TerrainPoint.Create(point, gnd, container, newAnchor);
-                if (index >= 0) {
+                if (index >= 0 && insertAt < 0) {
                     sequencePoints.Insert(index, res);
                 } else {
-                    sequencePoints.Add(res);
+                    Put(res);
                 }
                 postAdd?.Invoke();
             } else {
-                sequencePoints.Add(p);
+                Put(p);
                 postAdd?.Invoke();
                 p.Select(true);
                 p.AddLink(gnd);

@@ -93,6 +93,7 @@ namespace EditorPanels {
         bool shownHandle = false; //the move handle of the container was selected when last shown
         int shownPlacing = -1; //the index of the point to place (PlacementMode.PlacePoints) when last shown, -1 if none
         int placePointsMode = 0; //the entry of the placement dropdown that places the points one by one (0: none)
+        int insertAfterMode = 0; //the entry adding points after the selected one, followed by the one adding them before it (0: none)
         readonly PropRuleGroup propRule;
         EditorPanelElements.Label propPlacementErrorLabel;
         //the content picked in the contents dropdown, outlined (see HighlightedGeometry) and with its points selected
@@ -135,6 +136,7 @@ namespace EditorPanels {
             propPlacementErrorLabel = null;
             appendArrays.Clear();
             placePointsMode = 0;
+            insertAfterMode = 0;
             possibleContainers.Clear();
             HighlightContent(null);
             contents.Clear();
@@ -286,7 +288,7 @@ namespace EditorPanels {
                 selectedLabel = p.AddLabel("", w); p.IncreaseRow();
                 placementDropdown = p.AddDropdown(SM.Get("RD_POINT_PLACEMENT_MODE"), new List<string> {
                     SM.Get("RD_PM_NONE"), SM.Get("RD_PM_ADD"), SM.Get("RD_PM_ADD_BEFORE_FIRST"),
-                    SM.Get("RD_PM_INSERT"), SM.Get("RD_PM_INSERT_BEFORE") }, SetSplinePlacementMode, w);
+                    SM.Get("PM_ADD_AFTER_SELECTED"), SM.Get("PM_ADD_BEFORE_SELECTED") }, SetSplinePlacementMode, w);
                 p.IncreaseRow();
                 removeButton = p.AddButton(SM.Get("RD_REMOVE_POINT"), RemoveArrayElement, w); p.IncreaseRow();
                 if (settings.spline.pointsList is CityElements.Types.CustomElementPointsList listSettings && GetElement() != null) {
@@ -370,6 +372,13 @@ namespace EditorPanels {
                             modes.Add(SM.Get("CE_PM_APPEND_START").Replace("$ARRAY", name));
                         }
                     }
+                }
+                //next to the selected point, in its array of points
+                insertAfterMode = 0;
+                if (element != null && appendArrays.Exists(a => (CustomElements.PointTree.Find(element.points, a.path) as CustomElements.PointList)?.def.children == null)) {
+                    insertAfterMode = modes.Count;
+                    modes.Add(SM.Get("PM_ADD_AFTER_SELECTED"));
+                    modes.Add(SM.Get("PM_ADD_BEFORE_SELECTED"));
                 }
                 placementDropdown = p.AddDropdown(SM.Get("CE_POINT_PLACEMENT_MODE"), modes, SetPlacementMode, w);
                 p.IncreaseRow();
@@ -609,6 +618,10 @@ namespace EditorPanels {
                 placer.placementMode = ElementPlacer.CustomElementPlacer.PlacementMode.None;
             } else if (mode == placePointsMode) {
                 placer.StartPointPlacement();
+            } else if (insertAfterMode > 0 && mode >= insertAfterMode) {
+                placer.placementMode = ElementPlacer.CustomElementPlacer.PlacementMode.InsertPoint;
+                placer.arrayPath = null; //the array of the selected point
+                placer.atStart = mode > insertAfterMode;
             } else if (arrayMode <= appendArrays.Count) {
                 var (path, atStart) = appendArrays[arrayMode - 1];
                 var list = GetElement() != null ? CustomElements.PointTree.Find(GetElement().points, path) as CustomElements.PointList : null;
@@ -620,7 +633,8 @@ namespace EditorPanels {
             placer.UpdateAnchorVisibility();
             var element = GetElement();
             if (element == null) return;
-            element.SetActive(true, mode == 0 || mode == placePointsMode);
+            //the gizmo selects the point the insert mode adds the points next to
+            element.SetActive(true, mode == 0 || mode == placePointsMode || (insertAfterMode > 0 && mode >= insertAfterMode));
             placer.UpdatePlacementPoint();
             element.Select(true);
             //the anchors shown and hidden again hid the contents too
@@ -663,6 +677,7 @@ namespace EditorPanels {
             var offset = placePointsMode > 0 ? 1 : 0;
             switch (placer.placementMode) {
                 case ElementPlacer.CustomElementPlacer.PlacementMode.PlacePoints: return placePointsMode;
+                case ElementPlacer.CustomElementPlacer.PlacementMode.InsertPoint: return insertAfterMode > 0 ? insertAfterMode + (placer.atStart ? 1 : 0) : 0;
                 case ElementPlacer.CustomElementPlacer.PlacementMode.AppendPoint: return appendArrays.IndexOf((placer.arrayPath, false)) + 1 + offset;
                 case ElementPlacer.CustomElementPlacer.PlacementMode.AppendElement: return appendArrays.IndexOf((placer.arrayPath, placer.atStart)) + 1 + offset;
                 default: return 0;

@@ -590,7 +590,8 @@ public partial class BuildingLine : PhysicsScriptable, IGroundable, IObjectWithS
         return linePoints.Count;
     }
 
-    public TerrainPoint AddPoint(GameObject obj, Vector3 point, bool pointOnly = false) {
+    //index: where the point goes in the line (-1: at the end)
+    public TerrainPoint AddPoint(GameObject obj, Vector3 point, bool pointOnly = false, int index = -1) {
         History.UndoManager.Touch(this);
         return AddTerrainPointToSequence.AddPoint(linePoints, ref curAnchor, container, this,
             delegate {
@@ -607,7 +608,7 @@ public partial class BuildingLine : PhysicsScriptable, IGroundable, IObjectWithS
             },
             delegate {
                 instanceState.SetBool("projectToGround", false);
-            }, obj, point, pointOnly);
+            }, obj, point, pointOnly, index);
     }
 
     //inserts a free point before the point at the index (at the end with the number of points)

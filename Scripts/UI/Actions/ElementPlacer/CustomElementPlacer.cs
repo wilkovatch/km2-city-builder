@@ -14,7 +14,7 @@ namespace ElementPlacer {
             Create, //a new element of createType where clicked
             AppendPoint, //a point at the end of the array at arrayPath (an array of points)
             AppendElement, //a new element at the start (atStart) or end of the array at arrayPath, centered where clicked
-            InsertPoint,
+            InsertPoint, //a point after (before if atStart) the selected one, in its array of points
             PrependPoint,
             PlacePoints //the placementPoints of the type, one per click (placeIndex: the next one)
         }
@@ -61,9 +61,12 @@ namespace ElementPlacer {
             UpdateAnchorVisibility();
             UpdatePlacementPoint();
             if (placementMode == PlacementMode.None) return false;
-            if ((GetElement()?.Settings?.spline != null || placementMode == PlacementMode.PlacePoints) && placementMode != PlacementMode.Create &&
-                (GameEngine.Gizmo.IsNearAxis() || (hits[0].HasValue &&
+            if ((GetElement()?.Settings?.spline != null || placementMode == PlacementMode.PlacePoints || placementMode == PlacementMode.InsertPoint)
+                && placementMode != PlacementMode.Create && (GameEngine.Gizmo.IsNearAxis() || (hits[0].HasValue &&
                 GS.FindComponent<TerrainPoint>((Node3D)hits[0].Value.collider) is TerrainPoint p && curElement.HasPoint(p) && !AddsOnIntersection(p)))) return false;
+            //a click on a point of the element the gizmo can select selects it (the new points go next to it)
+            if (placementMode == PlacementMode.InsertPoint && hits.Count > 3 && hits[3].HasValue &&
+                GS.FindComponent<TerrainPoint>((Node3D)hits[3].Value.collider) is TerrainPoint selectable && curElement.HasPoint(selectable)) return false;
             if (!hits[0].HasValue && !hits[1].HasValue && !hits[2].HasValue) return false;
             ShowOnMap(hits);
             if (placementMode == PlacementMode.PlacePoints && PlacementLeaf(placeIndex - 1)?.point is TerrainPoint last && !last.IsDeleted()) {
@@ -88,7 +91,8 @@ namespace ElementPlacer {
                 var type = GetRuntimeType();
                 var element = placementMode == PlacementMode.Create ? null : GetElement();
                 var slot = NextSlot();
-                foreach (var h in hits) {
+                for (int i = 0; i < hits.Count && i < 3; i++) {
+                    var h = hits[i];
                     if (h.HasValue && Operations.PointTargets.Allows(type, (Node3D)h.Value.collider, element, slot)) return h.Value;
                 }
             }
@@ -130,15 +134,34 @@ namespace ElementPlacer {
                     list = arrayPath == null ? null : CustomElements.PointTree.Find(element.points, arrayPath) as CustomElements.PointList;
                     return list == null ? -1 : list.items.Count;
                 case PlacementMode.PrependPoint:
-                case PlacementMode.InsertPoint:
                     list = CustomElements.PointTree.Find(element.points, "spline") as CustomElements.PointList;
+                    return list == null ? -1 : 0;
+                case PlacementMode.InsertPoint:
+                    var selectedPoint = SelectedPoint();
+                    var path = InsertPath(element, selectedPoint);
+                    list = path == null ? null : CustomElements.PointTree.Find(element.points, path) as CustomElements.PointList;
                     if (list == null) return -1;
-                    if (placementMode == PlacementMode.PrependPoint) return 0;
-                    var selectedPoint = manager.builder.gizmo.mainTargetRoot == null ? null : GS.FindRecursive<TerrainPoint>(manager.builder.gizmo.mainTargetRoot);
-                    var index = list.items.FindIndex(n => ((CustomElements.PointLeaf)n).point == selectedPoint);
+                    var index = list.items.FindIndex(n => n is CustomElements.PointLeaf leaf && leaf.point == selectedPoint);
                     return index < 0 ? -1 : atStart ? index : index + 1;
             }
             return -1;
+        }
+
+        TerrainPoint SelectedPoint() {
+            var target = manager.builder.gizmo.mainTargetRoot;
+            return GO.IsNull(target) ? null : GS.FindRecursive<TerrainPoint>(target);
+        }
+
+        //the path of the array of points the point is in, where the insert mode adds the points: the spline of the spline
+        //types, otherwise any editable array of points (null if none)
+        static string InsertPath(CustomElement element, TerrainPoint point) {
+            if (element?.points == null || point == null) return null;
+            if (element.Settings?.spline != null) return "spline";
+            foreach (var (path, list) in CustomElements.PointTree.Lists(element.points)) {
+                if (list.def.children != null || !list.def.array.editable) continue;
+                if (list.items.Exists(n => n is CustomElements.PointLeaf leaf && leaf.point == point)) return path;
+            }
+            return null;
         }
 
         //the point added at the index would leave a point already there at a place where it isn't accepted (e.g. a point
@@ -265,7 +288,13 @@ namespace ElementPlacer {
                     if (GetElement() == null) return;
                     var index = NextIndex(out var list);
                     if (index < 0 || RefusedClick(hit) || RefusesNewPlaces(list, index)) return;
-                    Operations.CustomElements.InsertPointAt(manager, curElement, "spline", index, obj, hit.point);
+                    var insertPath = placementMode == PlacementMode.InsertPoint ? InsertPath(curElement, SelectedPoint()) : "spline";
+                    var inserted = Operations.CustomElements.InsertPointAt(manager, curElement, insertPath, index, obj, hit.point);
+                    //the new point is the selected one, so the next clicks add a chain of points in order
+                    if (placementMode == PlacementMode.InsertPoint && inserted != null) {
+                        SelectPointDelayed(inserted);
+                        return;
+                    }
                     break;
                 case PlacementMode.AppendElement:
                     if (GetElement() == null) return;
@@ -361,6 +390,16 @@ namespace ElementPlacer {
 
         void UnselectPointDelayed() {
             manager.builder.DoDelayed(UnselectPoint); //otherwise the immediate deselect gets overridden by the UI select
+        }
+
+        //as for the deselection, after the gizmo
+        void SelectPointDelayed(TerrainPoint point) {
+            manager.builder.DoDelayed(() => {
+                if (point.IsDeleted() || GetElement()?.HasPoint(point) != true) return;
+                manager.builder.gizmo.ClearTargets();
+                manager.builder.gizmo.AddTarget(point.GetObject());
+                UpdatePlacementPoint();
+            });
         }
 
         void UnselectPoint() {
@@ -468,6 +507,11 @@ namespace ElementPlacer {
                 if (settings?.point != null) return settings.point.anchorable;
                 if (placementMode == PlacementMode.Create && settings?.placementObject != null) return false; //the object goes on the ground
                 if (placementMode == PlacementMode.PlacePoints) return PlacementLeaf(placeIndex)?.def.anchorable == true;
+                //the array of the selected point
+                if (placementMode == PlacementMode.InsertPoint && GetElement() is CustomElement selectedIn && settings?.spline == null
+                    && InsertPath(selectedIn, SelectedPoint()) is string insertPath) {
+                    return CustomElements.PointTree.Find(selectedIn.points, insertPath)?.def.anchorable == true;
+                }
                 if (placementMode == PlacementMode.Create && (settings?.placementPoints?.Length ?? 0) > 0) {
                     return CityElements.Types.CustomElementType.FindPointNode(settings.controlPoints, settings.placementPoints[0])?.anchorable == true;
                 }
@@ -500,11 +544,16 @@ namespace ElementPlacer {
 
         //terrain points and anchors (and the centers of the intersections, for the types with intersectionTargets), point
         //links, then the terrain and the generated meshes
+        //(and in the insert mode the points the gizmo can select, which select them)
         public override List<int> GetLayerMasks() {
-            if (!AnchorablePlacement) return new List<int> { 0, 0, (1 << 3) | (1 << 7) };
-            var points = GetSettings()?.propPlacer?.type == "polygon" ? (1 << 10) | (1 << 8) : 1 << 10;
-            if (Operations.PointTargets.AcceptsIntersections(GetRuntimeType())) points |= 1 << 9;
-            return new List<int> { points, 1 << 12, (1 << 3) | (1 << 7) };
+            var res = new List<int> { 0, 0, (1 << 3) | (1 << 7) };
+            if (AnchorablePlacement) {
+                var points = GetSettings()?.propPlacer?.type == "polygon" ? (1 << 10) | (1 << 8) : 1 << 10;
+                if (Operations.PointTargets.AcceptsIntersections(GetRuntimeType())) points |= 1 << 9;
+                res = new List<int> { points, 1 << 12, (1 << 3) | (1 << 7) };
+            }
+            if (placementMode == PlacementMode.InsertPoint) res.Add(1 << 8);
+            return res;
         }
 
         public override int GroundHitIndex => 2;

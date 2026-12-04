@@ -16,16 +16,22 @@ namespace ElementPlacer {
         public enum PlacementMode {
             None,
             Point,
-            DividingPoint
+            DividingPoint,
+            AddAfterSelected, //points next to the selected one
+            AddBeforeSelected
         }
 
         public PlacementMode placementMode = PlacementMode.Point;
+        public readonly SelectedPointInsertion insertion = new SelectedPointInsertion();
+
+        bool IsInsert => placementMode == PlacementMode.AddAfterSelected || placementMode == PlacementMode.AddBeforeSelected;
 
         public BuildingPlacer(ElementManager manager) {
             this.manager = manager;
         }
 
         public void SetBuildingLine(BuildingLine building) {
+            insertion.Set(null);
             curBuilding = GO.IsNull(building) ? null : building;
         }
 
@@ -40,8 +46,12 @@ namespace ElementPlacer {
         }
 
         bool Guards(List<RaycastHit?> hits) {
+            var points = IsInsert ? GetLine(false)?.GetPointsComponents() : null;
+            insertion.Update(IsInsert, points);
             if (placementMode == PlacementMode.None) return false;
             if (!hits[0].HasValue && !hits[1].HasValue && !hits[2].HasValue) return false;
+            //nothing selected to add the points next to (the click can select a point)
+            if (IsInsert && !insertion.Handles(GetHit(hits), points)) return false;
             ShowOnMap(hits);
             if (!Input.GetInputStart(KeyCommand.Select)) return false;
             return true;
@@ -59,8 +69,12 @@ namespace ElementPlacer {
             var line = GetLine();
             var firstPoint = line.GetPointCount() == 0;
             var dividing = placementMode == PlacementMode.DividingPoint;
+            if (IsInsert) {
+                insertion.Click(hit, line.GetPointsComponents(), placementMode == PlacementMode.AddAfterSelected,
+                    (obj, position) => Operations.BuildingLines.InsertOnClickedSegment(line, obj, position, false),
+                    (obj, position, index) => Operations.BuildingLines.AddPoint(line, obj, position, true, false, index));
             //a click on a segment of the line inserts a point in it, any other one adds a point at the end
-            if (Operations.BuildingLines.InsertOnClickedSegment(line, (Node3D)hit.collider, hit.point, dividing) == null) {
+            } else if (Operations.BuildingLines.InsertOnClickedSegment(line, (Node3D)hit.collider, hit.point, dividing) == null) {
                 Operations.BuildingLines.AddPoint(line, (Node3D)hit.collider, hit.point, pointOnly, dividing);
             }
             //a raised point (on the ground hit), or a line started with the terrain hidden, would be put back on the ground

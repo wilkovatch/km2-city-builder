@@ -14,17 +14,23 @@ namespace ElementPlacer {
         public enum PlacementMode {
             None,
             Perimeter,
-            Internal
+            Internal,
+            AddAfterSelected, //perimeter points next to the selected one
+            AddBeforeSelected
         }
 
         public PlacementMode placementMode = PlacementMode.Perimeter;
         ElementManager manager;
+        public readonly SelectedPointInsertion insertion = new SelectedPointInsertion();
+
+        bool IsInsert => placementMode == PlacementMode.AddAfterSelected || placementMode == PlacementMode.AddBeforeSelected;
 
         public TerrainPlacer(ElementManager manager) {
             this.manager = manager;
         }
 
         public void SetTerrainPatch(TerrainPatch patch) {
+            insertion.Set(null);
             curTerrain = GO.IsNull(patch) || patch.IsDeleted() ? null : patch;
         }
 
@@ -40,8 +46,12 @@ namespace ElementPlacer {
         }
 
         bool Guards(List<RaycastHit?> hits) {
+            var points = IsInsert ? GetPatch(false)?.GetPerimeterPointsComponents() : null;
+            insertion.Update(IsInsert, points);
             if (placementMode == PlacementMode.None) return false;
             if (!hits[0].HasValue && !hits[1].HasValue && !hits[2].HasValue) return false;
+            //nothing selected to add the points next to (the click can select a point)
+            if (IsInsert && !insertion.Handles(GetHit(hits), points)) return false;
             ShowOnMap(hits);
             if (!Input.GetInputStart(KeyCommand.Select)) return false;
             return true;
@@ -67,6 +77,12 @@ namespace ElementPlacer {
                     break;
                 case PlacementMode.Internal:
                     Operations.TerrainPatches.AddInternalPoint(patch, (Node3D)hit.collider, hit.point);
+                    break;
+                case PlacementMode.AddAfterSelected:
+                case PlacementMode.AddBeforeSelected:
+                    insertion.Click(hit, patch.GetPerimeterPointsComponents(), placementMode == PlacementMode.AddAfterSelected,
+                        (obj, position) => Operations.TerrainPatches.InsertOnClickedSegment(patch, obj, position),
+                        (obj, position, index) => Operations.TerrainPatches.AddPerimeterPoint(patch, obj, position, true, index));
                     break;
             }
             //a raised point (on the ground hit), or a patch started with the terrain hidden, would be put back on the ground
@@ -102,6 +118,6 @@ namespace ElementPlacer {
 
         public override int GroundHitIndex => 2;
 
-        public override bool SupportsPlacementHeight => placementMode == PlacementMode.Perimeter || placementMode == PlacementMode.Internal;
+        public override bool SupportsPlacementHeight => placementMode != PlacementMode.None;
     }
 }

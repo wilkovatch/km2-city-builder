@@ -123,8 +123,9 @@ public partial class PolygonalBuilding : PhysicsScriptable, IGroundable, IObject
         return res;
     }
 
-    //pointOnly: false follows the anchors from the previous anchor to the clicked one
-    public TerrainPoint AddPoint(GameObject obj, Vector3 point, bool pointOnly = true) {
+    //pointOnly: false follows the anchors from the previous anchor to the clicked one; index: where the point goes in the
+    //outline (-1: at the end)
+    public TerrainPoint AddPoint(GameObject obj, Vector3 point, bool pointOnly = true, int index = -1) {
         History.UndoManager.Touch(this);
         return AddTerrainPointToSequence.AddPoint(points, ref curAnchor, container, this,
             delegate {
@@ -132,7 +133,7 @@ public partial class PolygonalBuilding : PhysicsScriptable, IGroundable, IObject
                 curAnchor = lastP.anchor is TerrainAnchor ta && !GO.IsNull(ta) ? ta : null;
             },
             delegate { ReloadLine(); },
-            delegate { instanceState.SetBool("projectToGround", false); }, obj, point, pointOnly);
+            delegate { instanceState.SetBool("projectToGround", false); }, obj, point, pointOnly, index);
     }
 
     //adds a free point at the end (used by the dummy building of the preset editor)

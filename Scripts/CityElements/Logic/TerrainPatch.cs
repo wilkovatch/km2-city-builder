@@ -102,7 +102,8 @@ public partial class TerrainPatch : Scriptable, IGroundable, IObjectWithState {
         return (1, list);
     }
 
-    public TerrainPoint AddPerimeterPoint(GameObject obj, Vector3 point, bool pointOnly = false) {
+    //index: where the point goes in the perimeter (-1: at the end)
+    public TerrainPoint AddPerimeterPoint(GameObject obj, Vector3 point, bool pointOnly = false, int index = -1) {
         History.UndoManager.Touch(this);
         return AddTerrainPointToSequence.AddPoint(perimeterPoints, ref curAnchor, container, this,
             null,
@@ -113,7 +114,7 @@ public partial class TerrainPatch : Scriptable, IGroundable, IObjectWithState {
             },
             delegate {
                 state.SetBool("projectToGround", false);
-            }, obj, point, pointOnly);
+            }, obj, point, pointOnly, index);
     }
 
     public void AddInternalPoint(GameObject obj, Vector3 point, bool force = false) {

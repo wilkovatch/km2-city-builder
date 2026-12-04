@@ -26,6 +26,7 @@ To fill a loop of roads quickly, place the first point on an anchor of the loop 
 Click a patch to edit it. With **Point placement mode** set to **None**, click a point and move it with the gizmo.
 
 - To add a corner, set the mode to **Perimeter** and click on a side of the patch: a new point is added there, between the two points of that side.
+- To add corners elsewhere, set the mode to **Add after selected** (or **Add before selected**), click a point of the perimeter to select it (it turns yellow), then click where the new corners go. Each new point becomes the selected one, so clicking again adds the next point after it (before it), in order.
 - To cut a patch, click **Split**, then draw the cut by clicking places one after the other: points of the perimeter, anywhere on a side (a point is added there), or anywhere inside the patch. The handle under the mouse is green where you can click, and red where the line would leave the patch or cross itself; the line drawn so far is shown in yellow.
   - A line from the perimeter to the perimeter again cuts the patch in two. With no places inside, the two places must not be next to each other.
   - A line back to its first place (inside the patch, or on the perimeter) carves the shape it encloses out of the patch, as a new patch. A patch can't have holes, so the ring left around the shape is also cut in two, along straight lines from the shape to the perimeter.

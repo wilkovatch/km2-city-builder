@@ -8,7 +8,7 @@ Roads are the backbone of a city, so they come first.
 2. Click on the ground to place its points. The road appears as a curve through them.
 3. Press Escape or click **End editing** when you are done.
 
-To continue an existing road, select it and choose **Add after last** in **Point placement mode**. **Add before first** extends it from its start, and **Insert after selected** adds a point in the middle.
+To continue an existing road, select it and choose **Add after last** in **Point placement mode**. **Add before first** extends it from its start. To add points in the middle, choose **Add after selected** (or **Add before selected**), click a point of the road to select it, then click where the new points go. Each new point becomes the selected one, so clicking again adds the next point after it (before it), in order.
 
 ## Its shape
 
