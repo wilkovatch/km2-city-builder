@@ -1,6 +1,7 @@
 ﻿using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 public class ObjectState: ICloneable, IEquatable<ObjectState>, IComparable, IObjectWithState {
@@ -56,7 +57,10 @@ public class ObjectState: ICloneable, IEquatable<ObjectState>, IComparable, IObj
         if (!properties.ContainsKey(name)) return defaultValue;
         var obj = properties[name];
         if (obj is T objT) return objT;
-        else return defaultValue;
+        //a whole number written without a decimal point (e.g. by a script that rewrote the city file) is read as an int
+        if (typeof(T) == typeof(float) && obj is int objI) return (T)(object)(float)objI;
+        if (typeof(T) == typeof(float[]) && obj is int[] objIA) return (T)(object)System.Array.ConvertAll(objIA, v => (float)v);
+        return defaultValue;
     }
 
     public void SetProperty(string name, object value, bool setDirty = true) {
@@ -102,8 +106,9 @@ public class ObjectState: ICloneable, IEquatable<ObjectState>, IComparable, IObj
                     newValues.Add((k, subState));
                 } else if (val is object[] arr) {
                     if (arr.Length > 0) {
-                        if (arr[0] is int) newValues.Add((k, RationalizeArray<int>(arr)));
-                        else if (arr[0] is float) newValues.Add((k, RationalizeArray<float>(arr)));
+                        //numbers: floats if any of them is (e.g. [0, 1.5]), ints only if they all are
+                        if (arr.All(e => e is int || e is float) && arr.Any(e => e is float)) newValues.Add((k, System.Array.ConvertAll(arr, System.Convert.ToSingle)));
+                        else if (arr[0] is int) newValues.Add((k, RationalizeArray<int>(arr)));
                         else if (arr[0] is string) newValues.Add((k, RationalizeArray<string>(arr)));
                         else if (arr[0] is bool) newValues.Add((k, RationalizeArray<bool>(arr)));
                         else if (arr[0] is Dictionary<string, object>) {

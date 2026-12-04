@@ -38,7 +38,7 @@ namespace EditorPanelElements {
         }
 
         public override void SetValue(object value) {
-            if (value is float) slider.Value = (float)value;
+            if (value is float || value is int) slider.Value = System.Convert.ToSingle(value);
         }
     }
 }

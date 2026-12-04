@@ -75,8 +75,8 @@ namespace EditorPanelElements {
         }
 
         public override void SetValue(object value) {
-            if (value is float floatval) {
-                slider.Value = floatval;
+            if (value is float || value is int) {
+                slider.Value = System.Convert.ToSingle(value);
                 //input field will be changed in SliderChanged
             }
         }
