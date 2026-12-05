@@ -87,6 +87,9 @@ namespace CityElements.Types {
             : point?.project == true ? (point.projectionMask, true) : ((int, bool)?)null;
         public string[] propsContainers; //the props containers of the prop rule ("propRule" of the state), placed along the propLines of the geometry
         public string propsPresetType; //the prop rule presets listed: the ones of this type (e.g. a road type with the same containers), all if not set
+        //how the elements shape the heightmap terrain (null for not at all): by the up-facing triangles of their mesh, or by
+        //the terrainFootprints returned by the geometry script
+        public TerrainStampInfo terrainStamp;
     }
 
     //A single point (named center), placed with one click and edited as a mesh instance is: the gizmo is on the element

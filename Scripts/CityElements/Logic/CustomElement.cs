@@ -26,6 +26,11 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
     public object source; //the procedural element it replaces (a ghost), null if none
     public CustomElementGenerator generator;
     public CustomElementSplineGeometry.Data splineData;
+    //the terrain stamp (see TerrainConformer), evaluated when the geometry is rebuilt, and the footprints given by the
+    //geometry script (null: the up-facing triangles of the mesh are stamped)
+    public CityElements.Types.Runtime.TerrainStampType.Values terrainStamp { get; private set; }
+    public int terrainStampVersion { get; private set; }
+    public List<TerrainFootprint> terrainFootprints { get; private set; }
     //the spline types following the connections dynamically: the nodes (anchors and points) between each control and the next
     //one, the closing span last (see RefreshConnections)
     internal List<List<Node3D>> connectionSpans = new List<List<Node3D>>();
@@ -937,6 +942,8 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
     }
 
     void FinishGeometryUpdate(List<TerrainPoint> all) {
+        terrainStampVersion++;
+        terrainStamp = curType?.terrainStamp?.Evaluate(variableContainer);
         repositionObjects = true;
         resetObjectsPositions = true;
         foreach (var p in all) p.UpdateOlds();
@@ -997,6 +1004,7 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
                 foreach (var error in errors) type.scriptHost.ReportError(error.definition, error.message);
                 try {
                     element.scriptUVs = geometry?.uvs;
+                    element.terrainFootprints = geometry?.terrainFootprints;
                     if (geometry == null) element.generator.Clear();
                     else element.generator.Rebuild(geometry, element.state, type.typeData.settings.propsContainers);
                 } catch (System.Exception e) {
@@ -1010,6 +1018,7 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
 
     protected virtual void Rebuild() {
         var type = curType;
+        terrainFootprints = null;
         if (Settings?.propPlacer != null) {
             var randoms = RandomManager.rnds;
             RandomManager.rnds = new Dictionary<int, System.Random>();
@@ -1046,6 +1055,7 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
         try {
             var geometry = CustomElementScripting.ReadGeometry(res);
             scriptUVs = geometry.uvs;
+            terrainFootprints = geometry.terrainFootprints;
             generator.Rebuild(geometry, state, type.typeData.settings.propsContainers);
         } catch (System.Exception e) {
             type.scriptHost.ReportError(TypeName + " (geometry)", e.Message);

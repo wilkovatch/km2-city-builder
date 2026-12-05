@@ -32,6 +32,7 @@ public class Building: IObjectWithState {
     public float height;
     float maxHeight, trueHeight;
     List<Vector3> vecSpline, backSpline, leftSpline, rightSpline, topSpline;
+    List<Vector3> footprint; //see Footprint
     int updateRes;
     CityElements.Types.Runtime.Buildings.BuildingType.Building curType;
     RC.VariableContainer variableContainer;
@@ -165,6 +166,12 @@ public class Building: IObjectWithState {
             (back != null && back.state.HasChanged());
     }
 
+    //the ground outline of the building (the front, then the back), at the heights of the ground line of its sides; null
+    //if it's disabled or not built (kept from the last update: the splines are cleared after it)
+    public List<Vector3> Footprint() {
+        return deleted || !enabled ? null : footprint;
+    }
+
     public void PreUpdateMesh(bool hasExternalHeight, float externalHeight, float externalMaxHeight, bool force) {
         updateRes = -1;
         if (deleted) {
@@ -263,6 +270,9 @@ public class Building: IObjectWithState {
             maxHeight = maxH;
         }
         trueHeight = height - maxHeight;
+
+        footprint = new List<Vector3>(vecSpline);
+        footprint.AddRange(backSpline);
 
         topSpline = new List<Vector3>();
         topSpline.AddRange(vecSpline);

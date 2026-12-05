@@ -45,6 +45,10 @@ public partial class PolygonalBuilding : PhysicsScriptable, IGroundable, IObject
 
     CityElements.Types.Runtime.Buildings.BuildingType.Polygon curType;
     RC.VariableContainer variableContainer;
+    //the terrain stamp (see TerrainConformer) and the footprint (the outline), made again when the outline changes
+    public CityElements.Types.Runtime.TerrainStampType.Values terrainStamp { get; private set; }
+    public int terrainStampVersion { get; private set; } //properties: the public fields are exported
+    public List<TerrainFootprint> terrainFootprints { get; private set; }
 
     public void Initialize(GameObject container) {
         (mr, m) = GameEngine.Mesh.CreateMesh(GO.GetObject(this), new Material[] { MaterialManager.GetMaterial("_TRANSPARENT_", true) });
@@ -515,6 +519,9 @@ public partial class PolygonalBuilding : PhysicsScriptable, IGroundable, IObject
             foreach (var p in points) positions.Add(p.GetPoint());
             (outline, reversed) = Outline(positions);
             selfIntersecting = outline.Count >= 3 && SelfIntersecting(positions, outline);
+            terrainStampVersion++;
+            terrainStamp = null;
+            terrainFootprints = null;
             if (outline.Count < 3 || curType == null) {
                 foreach (var wall in walls) wall.Delete();
                 walls.Clear();
@@ -522,6 +529,11 @@ public partial class PolygonalBuilding : PhysicsScriptable, IGroundable, IObject
                 roof = null;
                 ReloadLine();
                 return 1;
+            }
+            terrainStamp = curType.terrainStamp?.Evaluate(variableContainer);
+            if (terrainStamp != null) {
+                //the walls stand on the points (their ground line goes from point to point)
+                terrainFootprints = new List<TerrainFootprint> { new TerrainFootprint { outline = outline.ConvertAll(i => positions[i]) } };
             }
             var maxH = float.MinValue;
             foreach (var i in outline) {

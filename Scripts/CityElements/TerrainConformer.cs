@@ -7,11 +7,23 @@ using StampValues = CityElements.Types.Runtime.TerrainStampType.Values;
 //Conforms the heightmap terrain to the elements, for the cores whose terrain is the real ground (CoreTerrainSettings):
 //the base heights (sculpted, saved, projected onto) stay as they are, and the terrain drawn, collided with and exported is
 //the base with the stamps of the elements (GameEngine.Terrain.SetConformedHeights). A stamp is made from the up-facing
-//triangles of the element's mesh: the samples under them go to the lowest such surface minus the depth of the type, and
-//a shoulder blends back to the base. The elements follow the base, so the stamps don't feed back into them, and moving or
-//deleting an element gives the original ground back. Only the areas of the changed elements and of the base edits are
-//recomputed.
+//triangles of the element's mesh (or from its footprints, TerrainFootprint: the outlines of the buildings, the shapes
+//given by the geometry scripts of the custom elements): the samples under them go to the lowest such surface minus the
+//depth of the type, and a shoulder blends back to the base. The elements follow the base, so the stamps don't feed back
+//into them, and moving or deleting an element gives the original ground back. Only the areas of the changed elements
+//and of the base edits are recomputed.
 public class TerrainConformer {
+    //a triangle of a stamp in grid coordinates (x, row), with the heights of its corners
+    struct Triangle {
+        public Vector2 a, b, c;
+        public float ya, yb, yc;
+    }
+
+    //the triangles of a stamp, and those only cutting holes
+    struct Shape {
+        public List<Triangle> triangles, holes;
+    }
+
     //the samples of a stamp: footprint (weight 1) and shoulder (weight < 1), with the target height in meters
     class Stamp {
         public int version;
@@ -22,6 +34,7 @@ public class TerrainConformer {
         public float maxRaise, maxLower;
         public int priority;
         public bool hole; //the footprint is a hole
+        public int[] holeCells = new int[0]; //the samples cut by the hole footprints (TerrainFootprint.hole)
         public string paintLayer; //painted under the footprint (and blended over the shoulder with paintFalloff), null for none
         public bool paintFalloff;
         public float[] paintWeights; //the strength of the paint of each cell (anti-aliased edge), null without paintLayer
@@ -136,7 +149,7 @@ public class TerrainConformer {
         foreach (var road in manager.roads) {
             if (road == null || road.deleted) continue;
             var values = road.ghost ? null : road.terrainStamp;
-            UpdateStamp(road, values, road.terrainStampVersion, seen, () => new List<Node3D> { GO.GetObject(road.generator) });
+            UpdateStamp(road, values, road.terrainStampVersion, seen, () => MeshShape(new List<Node3D> { GO.GetObject(road.generator) }));
         }
         foreach (var intersection in manager.intersections) {
             if (intersection == null || intersection.IsDeleted()) continue;
@@ -147,8 +160,26 @@ public class TerrainConformer {
                     var generator = GS.FindRecursive<RoadGenerator>(roadThrough);
                     if (generator != null) res.Add(GO.GetObject(generator));
                 }
-                return res;
+                return MeshShape(res);
             });
+        }
+        //the buildings by their footprints (TerrainStampInfo.level)
+        foreach (var line in manager.buildings) {
+            if (line == null || line.IsDeleted()) continue;
+            var values = line.terrainStamp;
+            UpdateStamp(line, values, line.terrainStampVersion, seen, () => FootprintShape(line.terrainFootprints, values.level));
+        }
+        foreach (var building in manager.polygonalBuildings) {
+            if (building == null || building.IsDeleted()) continue;
+            var values = building.terrainStamp;
+            UpdateStamp(building, values, building.terrainStampVersion, seen, () => FootprintShape(building.terrainFootprints, values.level));
+        }
+        //the custom elements by the footprints of their geometry script, else by their mesh
+        foreach (var element in manager.customElements) {
+            if (element == null || element.IsDeleted()) continue;
+            var values = element.terrainStamp;
+            UpdateStamp(element, values, element.terrainStampVersion, seen, () => element.terrainFootprints != null
+                ? FootprintShape(element.terrainFootprints, values.level) : MeshShape(new List<Node3D> { element.generator?.mr }));
         }
         var removed = new List<object>();
         foreach (var entry in stamps) {
@@ -325,14 +356,14 @@ public class TerrainConformer {
         return res;
     }
 
-    void UpdateStamp(object element, StampValues values, int version, HashSet<object> seen, System.Func<List<Node3D>> meshes) {
+    void UpdateStamp(object element, StampValues values, int version, HashSet<object> seen, System.Func<Shape> shape) {
         var enabled = values != null && values.enabled;
         stamps.TryGetValue(element, out var stamp);
         if (enabled) seen.Add(element);
         if (stamp != null && stamp.version == version && enabled) return;
         if (stamp != null) AddDirty(stamp.rect);
         if (!enabled) return;
-        stamp = Build(meshes(), values);
+        stamp = Build(shape(), values);
         stamp.version = version;
         stamps[element] = stamp;
         AddDirty(stamp.rect);
@@ -367,14 +398,9 @@ public class TerrainConformer {
     //the grid position (fractional) of a point of the program
     Vector2 ToGrid(Vector3 p) => new Vector2((p.X - origin) / pixelSize, (p.Z - origin) / pixelSize);
 
-    Stamp Build(List<Node3D> objects, StampValues values) {
-        var stamp = new Stamp {
-            maxRaise = values.maxRaise, maxLower = values.maxLower, priority = values.priority, hole = values.hole,
-            paintLayer = values.paintLayer, paintFalloff = values.paintFalloff
-        };
-        //the up-facing triangles of the meshes, in grid coordinates (x, row) with their height
-        var triangles = new List<(Vector2 a, Vector2 b, Vector2 c, float ya, float yb, float yc)>();
-        float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
+    //the up-facing triangles of the meshes of the objects
+    Shape MeshShape(List<Node3D> objects) {
+        var res = new Shape { triangles = new List<Triangle>(), holes = new List<Triangle>() };
         foreach (var obj in objects) {
             var mr = GameEngine.Mesh.RetrieveMeshRenderer(obj);
             if (mr == null || GameEngine.Mesh.RetrieveMesh(mr) is not ArrayMesh m || m.GetSurfaceCount() == 0) continue;
@@ -385,18 +411,119 @@ public class TerrainConformer {
                 for (int i = 0; i + 2 < indices.Length; i += 3) {
                     int i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
                     if (normals.Length == vertices.Length && (normals[i0].Y + normals[i1].Y + normals[i2].Y) / 3 < 0.5f) continue;
-                    var a = ToGrid(vertices[i0]);
-                    var b = ToGrid(vertices[i1]);
-                    var c = ToGrid(vertices[i2]);
-                    triangles.Add((a, b, c, vertices[i0].Y, vertices[i1].Y, vertices[i2].Y));
-                    minX = Mathf.Min(minX, Mathf.Min(a.X, Mathf.Min(b.X, c.X)));
-                    maxX = Mathf.Max(maxX, Mathf.Max(a.X, Mathf.Max(b.X, c.X)));
-                    minZ = Mathf.Min(minZ, Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)));
-                    maxZ = Mathf.Max(maxZ, Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)));
+                    res.triangles.Add(GridTriangle(vertices[i0], vertices[i1], vertices[i2]));
                 }
             }
         }
+        return res;
+    }
+
+    Triangle GridTriangle(Vector3 a, Vector3 b, Vector3 c) {
+        return new Triangle { a = ToGrid(a), b = ToGrid(b), c = ToGrid(c), ya = a.Y, yb = b.Y, yc = c.Y };
+    }
+
+    //the triangles of the footprints: the outlines triangulated (an outline crossing itself is skipped), levelled
+    //(TerrainStampInfo.level: null keeps the heights of the points)
+    Shape FootprintShape(List<TerrainFootprint> footprints, string level) {
+        var res = new Shape { triangles = new List<Triangle>(), holes = new List<Triangle>() };
+        if (footprints == null) return res;
+        foreach (var footprint in footprints) {
+            List<Vector3> vertices;
+            List<int> indices;
+            if (footprint.outline != null) {
+                vertices = new List<Vector3>();
+                foreach (var p in footprint.outline) {
+                    if (vertices.Count > 0 && new Vector2(p.X - vertices[^1].X, p.Z - vertices[^1].Z).LengthSquared() < 1e-8f) continue;
+                    vertices.Add(p);
+                }
+                while (vertices.Count > 1 && new Vector2(vertices[0].X - vertices[^1].X, vertices[0].Z - vertices[^1].Z).LengthSquared() < 1e-8f) vertices.RemoveAt(vertices.Count - 1);
+                if (vertices.Count < 3) continue;
+                var polygon = new Vector2[vertices.Count];
+                for (int i = 0; i < polygon.Length; i++) polygon[i] = new Vector2(vertices[i].X, vertices[i].Z);
+                indices = new List<int>(Geometry2D.TriangulatePolygon(polygon));
+            } else {
+                vertices = footprint.vertices;
+                indices = footprint.triangles;
+            }
+            if (vertices == null || indices == null || indices.Count < 3) continue;
+            if (level != null && !footprint.hole) {
+                float low = float.MaxValue, high = float.MinValue, sum = 0;
+                foreach (var v in vertices) {
+                    low = Mathf.Min(low, v.Y);
+                    high = Mathf.Max(high, v.Y);
+                    sum += v.Y;
+                }
+                var y = level == "lowest" ? low : level == "highest" ? high : sum / vertices.Count;
+                vertices = vertices.ConvertAll(v => new Vector3(v.X, y, v.Z));
+            }
+            var target = footprint.hole ? res.holes : res.triangles;
+            for (int i = 0; i + 2 < indices.Count; i += 3) {
+                int i0 = indices[i], i1 = indices[i + 1], i2 = indices[i + 2];
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= vertices.Count || i1 >= vertices.Count || i2 >= vertices.Count) continue;
+                target.Add(GridTriangle(vertices[i0], vertices[i1], vertices[i2]));
+            }
+        }
+        return res;
+    }
+
+    //the samples inside the triangles (within the grid)
+    List<int> TriangleCells(List<Triangle> triangles) {
+        const float epsilon = 1e-4f;
+        var res = new HashSet<int>();
+        foreach (var t in triangles) {
+            var area = Cross(t.b - t.a, t.c - t.a);
+            if (Mathf.Abs(area) < 1e-9f) continue;
+            int tx0 = System.Math.Max(0, Mathf.CeilToInt(Mathf.Min(t.a.X, Mathf.Min(t.b.X, t.c.X)) - epsilon));
+            int tx1 = System.Math.Min(columns - 1, Mathf.FloorToInt(Mathf.Max(t.a.X, Mathf.Max(t.b.X, t.c.X)) + epsilon));
+            int tz0 = System.Math.Max(0, Mathf.CeilToInt(Mathf.Min(t.a.Y, Mathf.Min(t.b.Y, t.c.Y)) - epsilon));
+            int tz1 = System.Math.Min(rows - 1, Mathf.FloorToInt(Mathf.Max(t.a.Y, Mathf.Max(t.b.Y, t.c.Y)) + epsilon));
+            for (int z = tz0; z <= tz1; z++) {
+                for (int x = tx0; x <= tx1; x++) {
+                    var p = new Vector2(x, z);
+                    var wa = Cross(t.b - p, t.c - p) / area;
+                    var wb = Cross(t.c - p, t.a - p) / area;
+                    if (wa >= -epsilon && wb >= -epsilon && 1 - wa - wb >= -epsilon) res.Add(z * columns + x);
+                }
+            }
+        }
+        var list = new List<int>(res);
+        list.Sort();
+        return list;
+    }
+
+    static Rect2I CellsRect(IEnumerable<int> cells, int columns) {
+        int rx0 = int.MaxValue, rz0 = int.MaxValue, rx1 = int.MinValue, rz1 = int.MinValue;
+        foreach (var cell in cells) {
+            int x = cell % columns, z = cell / columns;
+            rx0 = System.Math.Min(rx0, x); rx1 = System.Math.Max(rx1, x);
+            rz0 = System.Math.Min(rz0, z); rz1 = System.Math.Max(rz1, z);
+        }
+        return rx0 > rx1 ? new Rect2I() : new Rect2I(rx0, rz0, rx1 - rx0 + 1, rz1 - rz0 + 1);
+    }
+
+    Stamp Build(Shape shape, StampValues values) {
+        var stamp = BuildSurface(shape.triangles, values);
+        if (shape.holes.Count > 0) {
+            stamp.holeCells = TriangleCells(shape.holes).ToArray();
+            var holeRect = CellsRect(stamp.holeCells, columns);
+            if (holeRect.Size.X > 0) stamp.rect = stamp.rect.Size.X > 0 ? stamp.rect.Merge(holeRect) : holeRect;
+        }
+        return stamp;
+    }
+
+    Stamp BuildSurface(List<Triangle> triangles, StampValues values) {
+        var stamp = new Stamp {
+            maxRaise = values.maxRaise, maxLower = values.maxLower, priority = values.priority, hole = values.hole,
+            paintLayer = values.paintLayer, paintFalloff = values.paintFalloff
+        };
         if (triangles.Count == 0) return stamp;
+        float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
+        foreach (var t in triangles) {
+            minX = Mathf.Min(minX, Mathf.Min(t.a.X, Mathf.Min(t.b.X, t.c.X)));
+            maxX = Mathf.Max(maxX, Mathf.Max(t.a.X, Mathf.Max(t.b.X, t.c.X)));
+            minZ = Mathf.Min(minZ, Mathf.Min(t.a.Y, Mathf.Min(t.b.Y, t.c.Y)));
+            maxZ = Mathf.Max(maxZ, Mathf.Max(t.a.Y, Mathf.Max(t.b.Y, t.c.Y)));
+        }
 
         //the local area: the footprint and its shoulder (and the anti-aliased edge of the paint), within the grid
         var paintMargin = values.paintMargin / pixelSize; //in samples
@@ -542,13 +669,21 @@ public class TerrainConformer {
 
     // Recomputing an area
 
-    //the stamp of each sample of the area (null for none) with its target and weight: footprints win over shoulders, then
-    //the higher priority, then the lower target; between shoulders the nearer footprint (the higher weight)
-    (Stamp[] best, float[] targets, float[] weights) SelectStamps(Rect2I area) {
+    //the base with the stamps over it. A footprint sample (weight 1) wins over the shoulders: between footprints the higher
+    //priority, then the lower target. The shoulders are blended: each moves the sample towards its target (within its
+    //maxRaise/maxLower) with a share growing to all of it at its footprint (weight / (1 - weight)), by the strongest weight
+    //among them, so the shoulders of two footprints at different heights meet without a step and each still reaches its
+    //own footprint exactly
+    void RecomputeHeights(Rect2I area) {
         int w = area.Size.X, h = area.Size.Y;
-        var best = new Stamp[w * h];
-        var bestTarget = new float[w * h];
-        var bestWeight = new float[w * h];
+        var heights = GameEngine.Terrain.GetHeights(terrain, area.Position.X, area.Position.Y, w, h);
+        var maxHeight = CityGroundHelper.maxHeight;
+        float BaseMeters(int index) => (Mathf.Clamp(heights[index / w, index % w], 0, 1) - 0.5f) * 2 * maxHeight;
+        var footprint = new Stamp[w * h];
+        var footprintTarget = new float[w * h];
+        var shoulderSum = new float[w * h];
+        var shoulderShares = new float[w * h];
+        var shoulderWeight = new float[w * h];
         foreach (var stamp in stamps.Values) {
             if (!stamp.rect.Intersects(area)) continue;
             for (int i = 0; i < stamp.cells.Length; i++) {
@@ -558,38 +693,32 @@ public class TerrainConformer {
                 var target = stamp.targets[i];
                 var weight = stamp.weights[i];
                 if (weight <= 0) continue; //only the edge of its paint
-                var current = best[index];
-                if (current != null) {
-                    var footprint = weight >= 1;
-                    var currentFootprint = bestWeight[index] >= 1;
-                    bool better;
-                    if (footprint != currentFootprint) better = footprint;
-                    else if (footprint) better = stamp.priority != current.priority ? stamp.priority > current.priority : target < bestTarget[index];
-                    else better = weight != bestWeight[index] ? weight > bestWeight[index] : stamp.priority > current.priority;
-                    if (!better) continue;
+                if (weight >= 1) {
+                    var current = footprint[index];
+                    if (current != null && (stamp.priority != current.priority ? stamp.priority < current.priority : target >= footprintTarget[index])) continue;
+                    footprint[index] = stamp;
+                    footprintTarget[index] = target;
+                } else {
+                    var share = weight / (1 - weight);
+                    shoulderSum[index] += share * Mathf.Clamp(target - BaseMeters(index), -stamp.maxLower, stamp.maxRaise);
+                    shoulderShares[index] += share;
+                    shoulderWeight[index] = Mathf.Max(shoulderWeight[index], weight);
                 }
-                best[index] = stamp;
-                bestTarget[index] = target;
-                bestWeight[index] = weight;
             }
         }
-        return (best, bestTarget, bestWeight);
-    }
-
-    //the base with the stamps over it
-    void RecomputeHeights(Rect2I area) {
-        int w = area.Size.X, h = area.Size.Y;
-        var heights = GameEngine.Terrain.GetHeights(terrain, area.Position.X, area.Position.Y, w, h);
-        var (best, bestTarget, bestWeight) = SelectStamps(area);
-        var maxHeight = CityGroundHelper.maxHeight;
         for (int z = 0; z < h; z++) {
             for (int x = 0; x < w; x++) {
                 var index = z * w + x;
-                var stamp = best[index];
-                if (stamp == null) continue;
-                var baseMeters = (Mathf.Clamp(heights[z, x], 0, 1) - 0.5f) * 2 * maxHeight;
-                var delta = Mathf.Clamp(bestTarget[index] - baseMeters, -stamp.maxLower, stamp.maxRaise) * bestWeight[index];
-                heights[z, x] = 0.5f + (baseMeters + delta) / (maxHeight * 2);
+                float delta;
+                if (footprint[index] != null) {
+                    var stamp = footprint[index];
+                    delta = Mathf.Clamp(footprintTarget[index] - BaseMeters(index), -stamp.maxLower, stamp.maxRaise);
+                } else if (shoulderShares[index] > 0) {
+                    delta = shoulderSum[index] / shoulderShares[index] * shoulderWeight[index];
+                } else {
+                    continue;
+                }
+                heights[z, x] = 0.5f + (BaseMeters(index) + delta) / (maxHeight * 2);
             }
         }
         GameEngine.Terrain.SetConformedHeights(terrain, area.Position.X, area.Position.Y, heights);
@@ -672,10 +801,16 @@ public class TerrainConformer {
         }
         var holes = new bool[w * h];
         foreach (var stamp in stamps.Values) {
-            if (!stamp.hole || !stamp.rect.Intersects(area)) continue;
-            for (int i = 0; i < stamp.cells.Length; i++) {
-                if (stamp.weights[i] < 1) continue;
-                int x = stamp.cells[i] % columns - area.Position.X, z = stamp.cells[i] / columns - area.Position.Y;
+            if (!stamp.rect.Intersects(area)) continue;
+            if (stamp.hole) {
+                for (int i = 0; i < stamp.cells.Length; i++) {
+                    if (stamp.weights[i] < 1) continue;
+                    int x = stamp.cells[i] % columns - area.Position.X, z = stamp.cells[i] / columns - area.Position.Y;
+                    if (x >= 0 && z >= 0 && x < w && z < h) holes[z * w + x] = true;
+                }
+            }
+            foreach (var cell in stamp.holeCells) {
+                int x = cell % columns - area.Position.X, z = cell / columns - area.Position.Y;
                 if (x >= 0 && z >= 0 && x < w && z < h) holes[z * w + x] = true;
             }
         }
@@ -708,4 +843,14 @@ public class TerrainConformer {
         if (id < 0 && missingLayers.Add(name)) GameEngine.LogWarning("The terrain layer " + name + " painted by an element isn't a layer of the city.");
         return id;
     }
+}
+
+//a shape stamped on the terrain instead of the up-facing triangles of an element's mesh (see TerrainConformer): a closed
+//outline (triangulated) or triangles (vertices with 0-based indices), at the heights of their points or levelled
+//(TerrainStampInfo.level); hole: it only cuts the terrain, without heights or paint
+public class TerrainFootprint {
+    public List<Vector3> outline;
+    public List<Vector3> vertices;
+    public List<int> triangles;
+    public bool hole;
 }

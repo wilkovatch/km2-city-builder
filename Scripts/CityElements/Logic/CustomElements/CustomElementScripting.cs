@@ -57,6 +57,7 @@ namespace CustomElements {
         public List<GeometryLine> lines = new List<GeometryLine>();
         public List<GeometryPropLine> propLines = new List<GeometryPropLine>();
         public List<Vector2> uvs; //the texture coordinates of the vertices of the mesh of the element (when computed by the script)
+        public List<TerrainFootprint> terrainFootprints; //the shapes stamped on the terrain instead of the mesh, null if not given
     }
 
     public class ConstraintsResult {
@@ -243,6 +244,28 @@ namespace CustomElements {
                 }
             }
             if (t["uvs"].Type != LuaValueType.Nil) res.uvs = Vector2s(t["uvs"], "uvs");
+            //{outline = {vec3...}} or {vertices = {vec3...}, triangles = {0-based indices}}, hole = true: only cut
+            var footprints = Table(t["terrainFootprints"]);
+            if (footprints != null) {
+                res.terrainFootprints = new List<TerrainFootprint>();
+                for (int i = 1; i <= footprints.ArrayLength; i++) {
+                    var f = Table(footprints[i]);
+                    if (f == null) continue;
+                    var what = "terrainFootprints[" + i + "]";
+                    var footprint = new TerrainFootprint { hole = f["hole"].TryRead<bool>(out var hole) && hole };
+                    if (f["outline"].Type != LuaValueType.Nil) {
+                        footprint.outline = Vector3s(f["outline"], what + ".outline");
+                    } else {
+                        footprint.vertices = Vector3s(f["vertices"], what + ".vertices");
+                        footprint.triangles = Ints(f["triangles"], what + ".triangles");
+                        if (footprint.triangles.Count % 3 != 0) throw new System.Exception(what + ".triangles: the count is not a multiple of 3");
+                        foreach (var index in footprint.triangles) {
+                            if (index < 0 || index >= footprint.vertices.Count) throw new System.Exception(what + ".triangles: index " + index + " out of the vertices");
+                        }
+                    }
+                    res.terrainFootprints.Add(footprint);
+                }
+            }
             return res;
         }
 

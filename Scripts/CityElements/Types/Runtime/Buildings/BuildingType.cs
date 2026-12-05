@@ -44,8 +44,11 @@ namespace CityElements.Types.Runtime.Buildings {
         }
 
         public class Line: RuntimeType<Types.Buildings.BuildingLineType> {
+            public readonly TerrainStampType terrainStamp; //null if the type doesn't stamp the terrain
+
             public Line(Types.Buildings.BuildingLineType type, string name) : base(type, type.parameters, null, GetEmptyVarLists(), name) {
                 SetIndices();
+                terrainStamp = TerrainStampType.Create(type.settings.terrainStamp, variableContainer);
             }
 
             protected void SetIndices() {
@@ -58,8 +61,11 @@ namespace CityElements.Types.Runtime.Buildings {
         }
 
         public class Polygon: RuntimeType<Types.Buildings.PolygonalBuildingType> {
+            public readonly TerrainStampType terrainStamp; //null if the type doesn't stamp the terrain
+
             public Polygon(Types.Buildings.PolygonalBuildingType type, string name) : base(type, type.parameters, null, GetEmptyVarLists(), name) {
                 SetIndices();
+                terrainStamp = TerrainStampType.Create(type.settings.terrainStamp, variableContainer);
             }
 
             protected void SetIndices() {

@@ -71,6 +71,7 @@ The types can extend each other as the other folder types (see [Core Type Inheri
 | `labelParameter` | Optional full parameter name (including its container prefix, e.g. `sign_text`) whose current value labels the element in city-property contents lists, custom-element contents and pickers, and the object list. Strings and path parameters are displayed directly; bool, float, int and enum follow array-list formatting; `objectInstance` displays its `meshPath`. Missing, blank, unknown or unsupported values fall back to the stored object name. Zero and false are valid labels. This selects a declared parameter, not an expression or nested path. Labels refresh after edits and undo/redo without changing selection or scroll. Stored names, list ordering, editor titles, reference fields, API names and exports are unchanged. Applies to custom elements, not standalone mesh-instance types. |
 | `propsContainers` | The props containers of the prop rule of the elements (`propRule` in their state, as the prop rules of the roads, see [Core Props and Objects](Core-Props-and-Objects)): the props are placed along the `propLines` of the geometry (see [Geometry](#geometry)) and exported with the element. |
 | `propsPresetType` | The prop rule presets listed in the panel: the ones of this type (e.g. a road type with the same containers); all if not set. |
+| `terrainStamp` | How the elements shape the heightmap terrain (cores with a heightmap terrain): the up-facing triangles of their meshes, or the `terrainFootprints` of the geometry script, with the same keys as the stamps of the roads (see [Core Heightmap Terrain](Core-Heightmap-Terrain#custom-elements)). |
 
 #### Control points
 
@@ -151,7 +152,7 @@ The functions are called as the [script definitions](Core-Lua-Scripts), with `v`
 
 ### Geometry
 
-The geometry function returns `{meshes, lines, propLines, props, uvs}`:
+The geometry function returns `{meshes, lines, propLines, props, uvs, terrainFootprints}`:
 
 | Key | Content |
 |---|---|
@@ -160,6 +161,7 @@ The geometry function returns `{meshes, lines, propLines, props, uvs}`:
 | `propLines` | The lines along which the props of the prop rule are placed (types with `propsContainers`): `container` (its name), `startBound` and `endBound` (two lines with as many points, as the `bounds` of the `propsLines` of the roads: the props are placed between them). |
 | `props` | Models placed directly by the script, without a prop rule (e.g. a model chosen with a `mesh` parameter): `model` (a mesh path), `position`, `rotation` (euler angles in degrees) or `forward`, `scale`, `data`, `meshTransform` and `autoYOffset` (as in the [placement rules](Core-Props-and-Objects#mesh-transforms), default `false`). They are shown in the editor and listed in the `propLines` of the export under the container `geometry`. |
 | `uvs` | The texture coordinates of the vertices of the mesh of the element, exported with it (`uvs: "script"`). |
+| `terrainFootprints` | The shapes stamped on the heightmap terrain instead of the meshes (types with a `terrainStamp`, not drawn): each `{outline = {vec3...}}` (a closed outline) or `{vertices, triangles}` (indices from 0), with `hole = true` for a shape that only cuts the terrain (see [Core Heightmap Terrain](Core-Heightmap-Terrain#custom-elements)). |
 
 The geometry is shown in the editor only; what the exporter writes is up to the core.
 

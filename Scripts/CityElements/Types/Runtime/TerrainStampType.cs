@@ -12,18 +12,19 @@ namespace CityElements.Types.Runtime {
             public bool hole;
             public string paintLayer;
             public bool paintFalloff;
+            public string level; //see TerrainStampInfo.level, null for "outline"
 
             public bool SameAs(Values other) {
                 return other != null && enabled == other.enabled && depth == other.depth && margin == other.margin && paintMargin == other.paintMargin && falloff == other.falloff
                     && maxRaise == other.maxRaise && maxLower == other.maxLower && linearFalloff == other.linearFalloff && priority == other.priority
-                    && hole == other.hole && paintLayer == other.paintLayer && paintFalloff == other.paintFalloff;
+                    && hole == other.hole && paintLayer == other.paintLayer && paintFalloff == other.paintFalloff && level == other.level;
             }
         }
 
         readonly RC.Booleans.Boolean enabled, hole, paintFalloff;
         readonly RC.Numbers.Number depth, margin, paintMargin, falloff, maxRaise, maxLower, priority;
         readonly bool linearFalloff;
-        readonly string paintLayer;
+        readonly string paintLayer, level;
 
         //null if the type doesn't stamp the terrain
         public static TerrainStampType Create(TerrainStampInfo info, RC.VariableContainer variableContainer) {
@@ -44,6 +45,11 @@ namespace CityElements.Types.Runtime {
             priority = Number(info.priority, 0, vc);
             linearFalloff = info.falloffCurve == "linear";
             paintLayer = string.IsNullOrEmpty(info.paintLayer) ? null : info.paintLayer;
+            level = info.level == null || info.level == "outline" ? null : info.level;
+            if (level != null && level != "lowest" && level != "highest" && level != "mean") {
+                GameEngine.LogWarning("Unknown terrain stamp level '" + info.level + "' (outline, lowest, highest or mean): outline is used.");
+                level = null;
+            }
         }
 
         //a plain value or an expression; null for the default
@@ -96,7 +102,8 @@ namespace CityElements.Types.Runtime {
                 priority = (int)System.Math.Round(Value(priority, vars)),
                 hole = hole.GetValue(vars),
                 paintLayer = paintLayer,
-                paintFalloff = paintFalloff.GetValue(vars)
+                paintFalloff = paintFalloff.GetValue(vars),
+                level = level
             };
         }
     }

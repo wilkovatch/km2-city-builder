@@ -176,6 +176,10 @@ namespace CityElements.Types {
         public string paintLayer; //a terrain layer of the core painted under the footprint, null for none
         public object paintMargin; //meters around the footprint painted as the footprint itself, default the margin
         public object paintFalloff; //boolean: the shoulder is painted too, default false
+        //the height of a footprint given as an outline (buildings, the footprints of the geometry scripts of the custom
+        //elements): "outline" (default, at the heights of its points, as the walls stand on them), "lowest", "highest" or
+        //"mean" (flat, at that height of its points)
+        public string level;
     }
 
     public abstract class SubObjectWithLocalDefinitions {

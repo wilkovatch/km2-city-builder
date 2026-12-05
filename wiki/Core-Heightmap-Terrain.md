@@ -2,7 +2,7 @@
 
 In most cores the heightmap is only a reference surface: the elements are projected onto it, and the ground of the game is made of terrain patches (Midtown Madness 1 and 2 have no heightmap terrain). A core for a game whose ground is a heightmap (BeamNG.drive, for example) can declare a `terrain` object in its `settings.json`. The heightmap then becomes the real ground of the city:
 
-* **Conformed to the elements.** The roads and intersections whose types have a `terrainStamp` flatten the terrain under them, with a blended shoulder, as roads do in BeamNG.drive.
+* **Conformed to the elements.** The roads, intersections, buildings and custom elements whose types have a `terrainStamp` flatten the terrain under them, with a blended shoulder, as roads do in BeamNG.drive.
 * **Painted.** The terrain has layers (grass, asphalt, dirt...), with soft transitions: a sample can blend two layers. Each city has its own layers (the core gives the defaults), edited in the terrain panel. The user paints them by hand with the brushes, auto-paint rules paint them by slope and height, the elements paint them under their footprint, and so do the terrain patches in `paint` mode, which have no mesh.
 * **Textured.** The core can have the editor draw the terrain with a texture per layer, as a game engine's terrain editor does, instead of the reference grid (`display`).
 * **Holes.** A stamp can cut a hole in the terrain, for a tunnel entrance. A hole has no collision either.
@@ -94,7 +94,7 @@ The rules follow the terrain: a brush stroke, a road or an import repaints the a
 
 ## Stamps
 
-Roads and intersections get a `terrainStamp` in the `settings.json` of their type:
+Roads, intersections and custom elements get a `terrainStamp` in the `settings.json` of their type, and buildings in the `line_settings.json` (building lines) and `polygon_settings.json` (polygonal buildings) of their building type:
 
 ```json
 "terrainStamp": {
@@ -120,13 +120,37 @@ Each value is an expression over the variables of the element (its parameters an
 | `falloff` | `0` | Width of the shoulder, in meters: the terrain blends from the stamp back to the base. |
 | `falloffCurve` | `smooth` | `smooth` (smoothstep) or `linear`. |
 | `maxRaise`, `maxLower` | unlimited | How far the stamp may raise or lower the base, in meters. A road on a deep embankment can keep part of its slope this way. |
-| `priority` | `0` | Integer. Where two stamps overlap, the footprint of one always beats the shoulder of another. Between two footprints the higher priority wins, then the lower surface. Between two shoulders the stronger one wins. |
+| `priority` | `0` | Integer. Where two stamps overlap, the footprint of one always beats the shoulder of another. Between two footprints the higher priority wins, then the lower surface. Two shoulders are blended (see below). |
 | `hole` | `false` | Boolean expression: the footprint is a hole in the terrain (no render, no collision), e.g. a tunnel entrance. |
 | `paintLayer` | none | The layer painted under the footprint (and the paint margin). |
 | `paintMargin` | the `margin` | Width of the band around the footprint painted with the layer, in meters. A game that draws one layer per terrain sample shows the painted band wherever the element's own geometry doesn't cover it, so a smaller paint margin keeps it under the element while the height margin stays wide. |
 | `paintFalloff` | `false` | Boolean expression: the layer is painted over the shoulder too. |
+| `level` | `outline` | Not an expression. The height of a footprint given as an outline (buildings, the `terrainFootprints` of the custom elements): `outline` (at the heights of its points: a sloping outline gives a sloping footprint), or flat at the `lowest`, `highest` or `mean` height of its points. Not used for the footprints made from a mesh. |
 
 The footprint is made from the element's own mesh: the triangles facing up (normal y at least 0.5) are drawn on the heightmap grid, and the target height of each sample is the lowest such surface over it, minus `depth`. The margin and the shoulder are measured from the outline of these triangles (the exact distance, not the distance between samples), and take the target height of the nearest footprint sample. A road with raised sidewalks is stamped at the road surface under the road and at the top of the sidewalks under them. The samples within one sample of a lower surface go down to it (the plane of that surface at the sample, within its own heights): the terrain between two samples is interpolated, and a sample at the top of a sidewalk next to one at the road would lift it through the road surface in a staircase along the curb. The terrain rises under the sidewalk instead. The roads through an intersection are part of its mesh, so they are stamped with it. Types without a `terrainStamp` (and cores without terrain settings) don't change the terrain.
+
+Where the shoulders of two stamps overlap (two footprints a few meters apart, at different heights), each moves the terrain towards its own target, with a share that grows to all of it at its own footprint (`weight / (1 - weight)`, the weight being 1 in the footprint and the margin and 0 at the end of the shoulder), and the strongest weight sets how far the base moves. The terrain then goes from one footprint to the other without a step, and still meets each footprint exactly. Each shoulder keeps its own `maxRaise` and `maxLower`.
+
+### Buildings
+
+The buildings stamp their footprint, not their mesh (the roof is the only surface facing up). A polygonal building has one footprint, its outline. A building line has one per building: the front of the building along the line and its back at the building's depth. The walls stand on the points (their ground line goes from point to point), so with `level` `outline` the terrain meets the bottom of the walls. With `lowest` the walls on the higher side end above the flat pad, and with `highest` the walls on the lower side go into the ground (the BeamNG core uses `highest`). An outline crossing itself isn't stamped. The footprints follow the edits of the building, its points and its states, like the meshes.
+
+### Custom elements
+
+A custom element type with a `terrainStamp` stamps the up-facing triangles of the meshes of its geometry, like a road. Its geometry script can give the shapes to stamp instead, with `terrainFootprints` in its result (they are not drawn). A rail bed can then be wider than the rails, and a tunnel portal can cut the hole of its mouth:
+
+```lua
+return {
+    meshes = meshes,
+    terrainFootprints = {
+        {outline = {p1, p2, p3, p4}},                    -- a closed outline (triangulated), levelled by `level`
+        {vertices = bedVertices, triangles = bedTriangles}, -- triangles: 0-based indices, as for the meshes
+        {outline = mouth, hole = true}                   -- only cuts the terrain (no heights, no paint)
+    }
+}
+```
+
+With `terrainFootprints` (even an empty list) the mesh isn't stamped. The other values (`depth`, `margin`, `paintLayer`, `hole`...) apply to all the footprints of the element, except those with `hole = true`, which only cut the terrain where they are. Spline custom elements and prop placers stamp their mesh.
 
 ## The terrain panel
 

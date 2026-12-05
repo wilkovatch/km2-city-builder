@@ -11,6 +11,7 @@ namespace CityElements.Types.Runtime {
         public readonly RC.Scripting.LuaScriptHost scriptHost;
         public readonly bool canBatchGeometryPreparation;
         public readonly RoadType splineType;
+        public readonly TerrainStampType terrainStamp; //null if the type doesn't stamp the terrain
 
         static (List<string> floatVars, List<string> vec2Vars, List<string> vec3Vars) GetVarLists(Types.CustomElementType type) {
             return type.settings.spline == null ? (new List<string>(), new List<string>(), new List<string>())
@@ -50,6 +51,7 @@ namespace CityElements.Types.Runtime {
                     derivedFunction = this.scriptHost.Resolve(settings.derivedPoints.function);
                 }
             }
+            terrainStamp = TerrainStampType.Create(settings.terrainStamp, variableContainer);
             CheckPointNodes(settings.controlPoints, name, false);
             if (settings.replacesReference != null && !System.Linq.Enumerable.Contains(GetReferenceParameters(), settings.replacesReference)) {
                 throw new System.Exception("custom element type '" + name + "': replacesReference '" + settings.replacesReference + "' is not a reference parameter");

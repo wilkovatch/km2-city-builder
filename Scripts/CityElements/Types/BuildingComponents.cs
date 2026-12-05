@@ -6,6 +6,7 @@ namespace CityElements.Types.Buildings {
     //Building line
     public class BuildingLineSettings {
         public bool projectToGround; //the initial value of a new line (kept in its instance state, never in the presets)
+        public TerrainStampInfo terrainStamp; //how the footprints of the buildings shape the heightmap terrain, null for not at all
     }
 
     public class BuildingLineType : ITypeWithUI {
@@ -33,6 +34,7 @@ namespace CityElements.Types.Buildings {
     //Polygonal building (optional files: a type without them can't be used for polygonal buildings)
     public class PolygonalBuildingSettings {
         public bool projectToGround; //the initial value of a new polygonal building (kept in its instance state)
+        public TerrainStampInfo terrainStamp; //how the footprint shapes the heightmap terrain, null for not at all
     }
 
     public class PolygonalBuildingType : ITypeWithUI {

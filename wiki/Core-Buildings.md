@@ -26,6 +26,8 @@ A polyline of points placed by the user (or generated around a block). Points ma
 
 Built-in state properties: `type`, `loop`, `invertDirection`. `projectToGround` is in the instance state, so presets don't store it; the initial value is `projectToGround` in `line_settings.json` (default `false`).
 
+`line_settings.json` can have a `terrainStamp` (cores with a heightmap terrain): each building of the line stamps its footprint, the front along the line and the back at its depth (see [Core Heightmap Terrain](Core-Heightmap-Terrain#buildings)).
+
 Lines used to have a `frontOnly` property (only the front side of the buildings, with a roof over the whole line). It was removed with the polygonal buildings: the cores convert the front-only lines of the older cities with a migration (see [Core Python Integration](Core-Python-Integration)), as the MM2 core does.
 
 Built-in UI groups (`line_ui.json`): `mainGroup` (type, preset, list of buildings), `propertiesGroup` (the properties above), `loopGroup` (automatic closing with random building presets).
@@ -37,6 +39,8 @@ Line parameters can be `instanceSpecific`.
 A single building on the **outline** through its points, in their order and always closed (from the last point back to the first). The outline can be concave. Each edge is a **wall**: a building with only its front side, always facing outwards, whichever way the points go around (the walls follow the winding of the outline, given by its signed area, so they are reversed when the points go around the other way). The roof covers the outline, flat at the height above the highest point, and the walls go from the ground up to it. An outline crossing itself is still generated (the walls follow the winding of the whole outline) and reported by the exporters; with less than three points, or all of them in line, nothing is generated.
 
 Built-in state properties: `type`, `height`, `roofTex` (the texture of the roof), `individualSides` and `sideState`. Without `individualSides` every wall uses the side state `sideState` (each wall is generated separately, so the blocks of a facade never go around a corner); with it, each wall has its own side state, kept by the point its edge starts at (`wallStates` in the saved city). A new point gets a copy of the side of the wall it splits, and a wall without one a copy of `sideState`. `projectToGround` is in the instance state, with the initial value `projectToGround` in `polygon_settings.json`.
+
+`polygon_settings.json` can have a `terrainStamp` (cores with a heightmap terrain): the building stamps its outline, at the heights of its points or levelled (see [Core Heightmap Terrain](Core-Heightmap-Terrain#buildings)).
 
 Built-in UI groups (`polygon_ui.json`): `mainGroup` (point placement, the individual sides switch, and the sides of the walls: *Side properties* for the shared one, the list of the walls with *Edit side* for individual ones) and `propertiesGroup` (type, preset, projection to the ground, height, roof texture).
 

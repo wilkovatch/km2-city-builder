@@ -37,6 +37,10 @@ public partial class BuildingLine : PhysicsScriptable, IGroundable, IObjectWithS
     public GameObject container;
     CityElements.Types.Runtime.Buildings.BuildingType.Line curType;
     RC.VariableContainer variableContainer;
+    //the terrain stamp (see TerrainConformer) and the footprints of the buildings, made again when the line is rebuilt
+    public CityElements.Types.Runtime.TerrainStampType.Values terrainStamp { get; private set; }
+    public int terrainStampVersion { get; private set; } //properties: the public fields are exported
+    public List<TerrainFootprint> terrainFootprints { get; private set; }
 
     public List<ObjectState> forcedBuildingStates = null;
     public List<ObjectState> forcedSideStates = null;
@@ -768,6 +772,19 @@ public partial class BuildingLine : PhysicsScriptable, IGroundable, IObjectWithS
             GeometryHelpers.SubMesh.SetMeshData(smd, m, mr);
         }
         lr.SetPositions(points.ToArray());
+        UpdateTerrainStamp();
+    }
+
+    void UpdateTerrainStamp() {
+        terrainStampVersion++;
+        terrainStamp = curType?.terrainStamp?.Evaluate(variableContainer);
+        terrainFootprints = null;
+        if (terrainStamp == null) return;
+        terrainFootprints = new List<TerrainFootprint>();
+        foreach (var b in buildings) {
+            var footprint = b.Footprint();
+            if (footprint != null) terrainFootprints.Add(new TerrainFootprint { outline = footprint });
+        }
     }
 
     public bool IsProjectedToGround() {
