@@ -410,27 +410,41 @@ public class TerrainConformer {
         var surface = new float[w * h];
         System.Array.Fill(surface, float.PositiveInfinity);
 
-        //the lowest up-facing surface over each sample
+        //the lowest up-facing surface over each sample, and the lowest within one sample of it: the terrain between two
+        //samples is interpolated, so a sample under a raised part (a sidewalk) next to a lower one (the road) would lift
+        //the terrain through the lower surface in a staircase along the step. The samples under the footprint go down to
+        //the surfaces near them (the plane of the triangle at the sample, within the heights of the triangle, so a steep
+        //face doesn't pull them down further), and the terrain rises under the raised part instead
         const float epsilon = 1e-4f;
+        var near = new float[w * h];
+        System.Array.Fill(near, float.PositiveInfinity);
         foreach (var t in triangles) {
             var area = Cross(t.b - t.a, t.c - t.a);
             if (Mathf.Abs(area) < 1e-9f) continue;
-            int tx0 = System.Math.Max(x0, Mathf.CeilToInt(Mathf.Min(t.a.X, Mathf.Min(t.b.X, t.c.X)) - epsilon));
-            int tx1 = System.Math.Min(x1, Mathf.FloorToInt(Mathf.Max(t.a.X, Mathf.Max(t.b.X, t.c.X)) + epsilon));
-            int tz0 = System.Math.Max(z0, Mathf.CeilToInt(Mathf.Min(t.a.Y, Mathf.Min(t.b.Y, t.c.Y)) - epsilon));
-            int tz1 = System.Math.Min(z1, Mathf.FloorToInt(Mathf.Max(t.a.Y, Mathf.Max(t.b.Y, t.c.Y)) + epsilon));
+            float minY = Mathf.Min(t.ya, Mathf.Min(t.yb, t.yc)), maxY = Mathf.Max(t.ya, Mathf.Max(t.yb, t.yc));
+            int tx0 = System.Math.Max(x0, Mathf.CeilToInt(Mathf.Min(t.a.X, Mathf.Min(t.b.X, t.c.X)) - 1 - epsilon));
+            int tx1 = System.Math.Min(x1, Mathf.FloorToInt(Mathf.Max(t.a.X, Mathf.Max(t.b.X, t.c.X)) + 1 + epsilon));
+            int tz0 = System.Math.Max(z0, Mathf.CeilToInt(Mathf.Min(t.a.Y, Mathf.Min(t.b.Y, t.c.Y)) - 1 - epsilon));
+            int tz1 = System.Math.Min(z1, Mathf.FloorToInt(Mathf.Max(t.a.Y, Mathf.Max(t.b.Y, t.c.Y)) + 1 + epsilon));
             for (int z = tz0; z <= tz1; z++) {
                 for (int x = tx0; x <= tx1; x++) {
                     var p = new Vector2(x, z);
                     var wa = Cross(t.b - p, t.c - p) / area;
                     var wb = Cross(t.c - p, t.a - p) / area;
                     var wc = 1 - wa - wb;
-                    if (wa < -epsilon || wb < -epsilon || wc < -epsilon) continue;
                     var y = wa * t.ya + wb * t.yb + wc * t.yc;
                     var index = (z - z0) * w + (x - x0);
-                    if (y < surface[index]) surface[index] = y;
+                    if (wa >= -epsilon && wb >= -epsilon && wc >= -epsilon) {
+                        if (y < surface[index]) surface[index] = y;
+                    } else if (Mathf.Min(SegmentDistance(p, t.a, t.b), Mathf.Min(SegmentDistance(p, t.b, t.c), SegmentDistance(p, t.c, t.a))) <= 1) {
+                        y = Mathf.Clamp(y, minY, maxY);
+                        if (y < near[index]) near[index] = y;
+                    }
                 }
             }
+        }
+        for (int i = 0; i < surface.Length; i++) {
+            if (!float.IsPositiveInfinity(surface[i]) && near[i] < surface[i]) surface[i] = near[i];
         }
 
         //the nearest footprint sample of every sample (propagated in two passes): its surface is the target of the
