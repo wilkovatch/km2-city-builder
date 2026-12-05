@@ -58,6 +58,7 @@ namespace CityElements.Types {
         public Dictionary<string, string> getters;
         public ComponentInfo[] components;
         public ExtraInfo[] extras; //optional geometries made by Lua functions (see ExtraInfo)
+        public TerrainStampInfo terrainStamp; //how the roads shape the heightmap terrain, null for not at all
     }
 
     public class RoadComponentMesh {
@@ -187,6 +188,7 @@ namespace CityElements.Types {
         public bool minimizeSubmeshes;
         public ExtraTerrainPiece[] extraTerrainPieces = new ExtraTerrainPiece[0];
         public ExtraInfo[] extras; //optional geometries made by Lua functions (see ExtraInfo)
+        public TerrainStampInfo terrainStamp; //how the intersections shape the heightmap terrain, null for not at all
         public string algorithm; //the generation algorithm (see IntersectionAlgorithms), null or "default" for the built-in one
     }
 

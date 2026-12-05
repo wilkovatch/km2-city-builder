@@ -82,6 +82,12 @@ namespace IO.ExportedCity {
         public BaseData data;
         public string b64v3a_perimeterPoints; //Vector3[]
         public string b64v3a_internalPoints; //Vector3[]
+        //for the cores with a heightmap terrain (CoreTerrainSettings): "paint" or "both" when the patch paints a layer of
+        //the terrain (in Terrain.layersFile), the patch has no mesh to export with "paint"; omitted for "mesh"
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string terrainMode;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string paintLayer; //the name of the layer painted
     }
 
     [System.Serializable]
@@ -173,6 +179,25 @@ namespace IO.ExportedCity {
         public string[] ancestry; //the type itself, then its ancestors, nearest first
     }
 
+    //The heightmap terrain, for the cores where it's the real ground (CoreTerrainSettings with export): the conformed
+    //heights (the base with the stamps of the elements), the painted layers and the holes. The samples are in files next
+    //to the JSON (file names relative to its folder), row by row along +z from the origin corner, each row along +x:
+    //sample (x, z) is at (origin + x * pixelSize, origin + z * pixelSize). See Files/python/ExportedTerrain.py.
+    [System.Serializable]
+    public class Terrain {
+        public float size; //the side of the terrain, in meters
+        public int resolution; //the heightmap resolution (samples = resolution + 1 per side)
+        public int samples;
+        public float pixelSize;
+        public float origin; //x and z of the first sample (-size / 2)
+        public float maxHeight; //the heights are between -maxHeight and maxHeight
+        public string heightsFile; //float32 little endian, meters
+        public string layersFile; //uint8, the index of the layer in layers
+        public string holesFile; //uint8, 1 for a hole
+        public string[] layers; //the names of the layers of the core
+        public int defaultLayer;
+    }
+
     [System.Serializable]
     public class ExportReportInfo {
         public string file; //where the exporter writes its warnings and errors, one JSON object per line (see Files/python/ExportReport.py)
@@ -190,6 +215,8 @@ namespace IO.ExportedCity {
         public PolygonalBuilding[] polygonalBuildings;
         public MeshInstance[] meshInstances;
         public CustomElement[] customElements;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public Terrain terrain; //null (omitted) unless the core exports its heightmap terrain
 
         public ObjectState cityProperties;
         public TypeAncestry[] typeAncestry;

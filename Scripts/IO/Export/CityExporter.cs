@@ -181,6 +181,9 @@ public static class CityExporter {
             return result;
         } finally {
             if (File.Exists(jsonFile)) File.Delete(jsonFile);
+            foreach (var file in enc.extraFiles) {
+                if (File.Exists(file)) File.Delete(file);
+            }
             if (File.Exists(reportFile)) File.Delete(reportFile);
             progressBar.SetActive(false);
         }

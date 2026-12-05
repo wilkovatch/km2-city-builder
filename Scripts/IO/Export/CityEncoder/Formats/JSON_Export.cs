@@ -10,6 +10,8 @@ namespace CityEncoder {
         public IO.ExportedCity.ExportReportInfo report;
         //the check of the core reading the JSON (null: an export)
         public Newtonsoft.Json.Linq.JObject check;
+        //the files written next to the JSON (the samples of the heightmap terrain), to delete with it
+        public readonly List<string> extraFiles = new List<string>();
 
         public void EncodeCity(ElementManager manager, string filename, System.Action post = null) {
             Run(manager, filename, post);
@@ -192,6 +194,7 @@ namespace CityEncoder {
                 savedCity.searchFolders = System.Linq.Enumerable.ToArray(PathHelper.GetSearchFolders());
                 savedCity.report = report;
                 savedCity.check = check;
+                savedCity.terrain = Operations.Terrain.Export(manager.builder.helper, filename, extraFiles);
 
                 geometry.Dispose();
 

@@ -469,19 +469,22 @@ public static class GeometryHelper {
         return minP;
     }
 
-    //the highest surface of the layers (the physics-only projection target bit belongs to AutoProjectOnSurface)
-    public static Vector3 ProjectPoint(Vector3 pos, int layerMask = 1 << 3, CollisionObject3D exclude = null) {
-        return GameEngine.Raycast.ProjectPoint(pos, layerMask & ~GameEngine.Raycast.ProjectionSurfaceMask, exclude);
+    //the highest surface of the layers (the physics-only projection target bit belongs to AutoProjectOnSurface); the
+    //terrain is its base heights, which a conformed terrain follows the elements away from (see TerrainConformer), unless
+    //visibleTerrain (for the objects placed on the ground)
+    public static Vector3 ProjectPoint(Vector3 pos, int layerMask = 1 << 3, CollisionObject3D exclude = null, bool visibleTerrain = false) {
+        GameEngine.Raycast.TryProjectPoint(pos, out var res, layerMask & ~GameEngine.Raycast.ProjectionSurfaceMask, exclude, visibleTerrain);
+        return res;
     }
 
     //for the positions given by the user (clicked or moved points and objects): as ProjectPoint, but a surface other
     //than the terrain a little under the terrain wins (e.g. a road surface lower than the sidewalks, with the terrain at
     //the sidewalk height covering it); the terrain is skipped while it's hidden, as for the clicks
-    public static Vector3 ProjectOnSurface(Vector3 pos, int layerMask, CollisionObject3D exclude = null) {
+    public static Vector3 ProjectOnSurface(Vector3 pos, int layerMask, CollisionObject3D exclude = null, bool visibleTerrain = false) {
         const int terrainMask = 1 << 3;
         const float maxDepthUnderTerrain = 0.5f;
         layerMask = CityGroundHelper.ExcludeHiddenTerrain(layerMask);
-        var res = ProjectPoint(pos, layerMask, exclude);
+        var res = ProjectPoint(pos, layerMask, exclude, visibleTerrain);
         if ((layerMask & terrainMask) == 0) return res;
         var otherMask = layerMask & ~terrainMask & ~GameEngine.Raycast.ProjectionSurfaceMask;
         if (GameEngine.Raycast.TryProjectPoint(pos, out var other, otherMask, exclude) && other.Y > res.Y - maxDepthUnderTerrain) res = other;

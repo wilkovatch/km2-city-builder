@@ -379,6 +379,14 @@ namespace CityEncoder {
             }
             elem.b64v3a_internalPoints = GetEncodedVector3s(elemInternalPoints);
 
+            //the patches painting the heightmap terrain (only in the cores with one)
+            var mode = patch.TerrainMode();
+            if (mode != "mesh" && patch.terrainPaintLayer >= 0) {
+                elem.terrainMode = mode;
+                var layers = CoreTerrainSettings.Get()?.layers;
+                if (layers != null && patch.terrainPaintLayer < layers.Length) elem.paintLayer = layers[patch.terrainPaintLayer].name;
+            }
+
             elem.id = id;
             return elem;
         }

@@ -30,6 +30,7 @@
 - [Intersections](Core-Intersections)
 - [Extras](Core-Extras)
 - [Terrain Patches](Core-Terrain-Patches)
+- [Heightmap Terrain](Core-Heightmap-Terrain)
 - [Buildings](Core-Buildings)
 - [Props and Objects](Core-Props-and-Objects)
 - [Custom Elements](Core-Custom-Elements)

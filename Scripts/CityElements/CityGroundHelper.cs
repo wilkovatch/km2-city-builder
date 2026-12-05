@@ -95,22 +95,24 @@ public partial class CityGroundHelper: ThisScriptable {
         PreferencesManager.Save();
     }
 
-    public void SetHeights(float[,] heights) {
+    //painted: the layers painted by hand (see GameEngine.Terrain.SetAllPainted), null for none
+    public void SetHeights(float[,] heights, byte[,] painted = null) {
         GO.Destroy(terrainObj);
         terrainObj = GameEngine.Terrain.CreateTerrainGameObject(heights, heightmapResolution, terrainSize, maxHeight, GetGridMaterial(), this);
+        if (painted != null) GameEngine.Terrain.SetAllPainted(terrainObj, painted);
         GameEngine.Materials.SetShaderParameter(mat2, "_Size", new Vector4(terrainSize, -terrainSize * 0.5f, terrainSize, -terrainSize * 0.5f));
         RefreshOverlay();
         RestoreTerrainVisibility();
     }
 
     //creates the terrain with the given heights
-    public async System.Threading.Tasks.Task SetHeightsAsync(float[,] heights, float scale, Operations.ProgressReporter progressBar) {
+    public async System.Threading.Tasks.Task SetHeightsAsync(float[,] heights, float scale, Operations.ProgressReporter progressBar, byte[,] painted = null) {
         maxHeight = scale;
         progressBar.SetText(SM.Get("GENERATING_TERRAIN"));
         progressBar.SetActive(true);
         progressBar.SetProgress(0);
         await ToSignal(GetTree(), "process_frame");
-        SetHeights(heights);
+        SetHeights(heights, painted);
     }
 
     //creates a flat terrain
@@ -251,6 +253,8 @@ public partial class CityGroundHelper: ThisScriptable {
     public void SetCirclePosition(Vector3 HitPoint, float radius) {
         GameEngine.Materials.SetShaderParameter(mat, "_Center", GameEngine.Vector3.DecodePosition(HitPoint));
         GameEngine.Materials.SetShaderParameter(mat, "_Radius", radius);
+        //the textured terrain (instead of the grid) has no circle of its own
+        GameEngine.Terrain.SetBrushCircle(terrainObj, HitPoint, matIsGrid ? radius : 0);
         if (matIsGrid) GameEngine.Terrain.RefreshMaterial(terrainObj);
     }
 }

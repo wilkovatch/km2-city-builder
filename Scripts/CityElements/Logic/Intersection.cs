@@ -23,6 +23,9 @@ public partial class Intersection: IObjectWithState {
     public ObjectState state, instanceState;
     public bool forceRemesh = false;
     bool deleted = false;
+    //how the intersection shapes the heightmap terrain as last built (null: not at all), and a counter of its rebuilds
+    public CityElements.Types.Runtime.TerrainStampType.Values terrainStamp { get; private set; }
+    public int terrainStampVersion { get; private set; } //a property: the public fields are exported
 
     Vector3 oldPointPos;
     int oldRoadCount = 0;
@@ -719,11 +722,15 @@ public partial class Intersection: IObjectWithState {
     //functions get the roads clockwise, with their lanes and sections as last built
     void RebuildExtras() {
         var type = generator.curType;
+        terrainStampVersion++;
         if (type == null) {
+            terrainStamp = null;
             generator.extras.Clear();
             return;
         }
         type.FillInitialVariables(type.variableContainer, state, instanceState);
+        //the terrain stamp too (see TerrainConformer)
+        terrainStamp = type.terrainStamp?.Evaluate(type.variableContainer);
         generator.extras.Rebuild(type.extras, type.variableContainer, state, () => {
             var ctx = new Lua.LuaTable();
             ctx["typeName"] = state.Str("type", "");

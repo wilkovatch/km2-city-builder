@@ -387,10 +387,11 @@ namespace Api {
             }
         }
 
-        [ApiMethod("terrain.height", "The height of the ground (terrain and generated meshes) under a point")]
-        public float TerrainHeight(float x, float z) {
+        [ApiMethod("terrain.height", "The height of the ground (terrain and generated meshes) under a point; layer: visible (the terrain as drawn: conformed to the elements when the core has a heightmap terrain) or base (the base heights the elements follow)")]
+        public float TerrainHeight(float x, float z, string layer = "visible") {
             RequireCity();
-            return Operations.Terrain.GetHeight(new Vector3(x, 0, z));
+            if (layer != "visible" && layer != "base") throw ApiException.InvalidValue("layer must be visible or base");
+            return Operations.Terrain.GetHeight(new Vector3(x, 0, z), layer == "base");
         }
 
         [ApiMethod("terrain.info", "The terrain settings, and the heightmap grid (gridSize samples per side, pixelSize apart; the sample x, z is at x * pixelSize + origin, z * pixelSize + origin)")]
@@ -403,7 +404,11 @@ namespace Api {
                 heightStep = Operations.Terrain.GetHeightStep(CityGroundHelper.maxHeight),
                 gridSize = Operations.Terrain.GetGridSize(builder.helper),
                 pixelSize = Operations.Terrain.GetPixelSize(builder.helper),
-                origin = -CityGroundHelper.terrainSize * 0.5f
+                origin = -CityGroundHelper.terrainSize * 0.5f,
+                //the terrain is the real ground: conformed to the elements of the types with a terrain stamp, painted
+                //with the layers of the core (CoreTerrainSettings)
+                conform = M.terrainConformer.Active,
+                layers = CoreTerrainSettings.Get()?.LayerNames() ?? new List<string>()
             };
         }
     }

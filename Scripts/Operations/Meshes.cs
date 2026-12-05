@@ -158,7 +158,7 @@ namespace Operations {
             var mesh = GS.Cast<MeshInstance>(instance);
             var placerMask = mesh?.GetPlacerLayerMask() ?? 1 << 3;
             if (!CityGroundHelper.TerrainHidden) {
-                GO.SetPosition(instance, GeometryHelper.ProjectOnSurface(pos, placerMask, mesh));
+                GO.SetPosition(instance, GeometryHelper.ProjectOnSurface(pos, placerMask, mesh, visibleTerrain: true));
                 return;
             }
             var mask = CityGroundHelper.ExcludeHiddenTerrain(placerMask) & ~GameEngine.Raycast.ProjectionSurfaceMask;

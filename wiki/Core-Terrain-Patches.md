@@ -34,6 +34,8 @@ The file can be an empty object (`{}`). Optional settings:
 
 | Setting | Description |
 |---|---|
+| `terrainMode` | `mesh` (default), `paint` or `both`: in the cores whose heightmap is the real ground, the patch paints a layer of the terrain, and with `paint` it has no visible mesh. See [Core Heightmap Terrain](Core-Heightmap-Terrain#painted-terrain-patches). |
+| `paintLayer` | The layer painted: a parameter of the patch (an `enum` giving the layer index, or a string with a layer name), or a layer name. |
 | `geometry` | `<module>.<function>` of the `lua` folder of the core: meshes added to the surface of the patch, e.g. a bottom under an elevated patch. Called after the surface is generated, at every rebuild of the patch. |
 
 The function is called as the [script definitions](Core-Lua-Scripts), with `v` (the parameters and static definitions of the type) and `ctx`:

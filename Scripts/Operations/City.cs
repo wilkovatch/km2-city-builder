@@ -27,8 +27,14 @@ namespace Operations {
         }
 
         public static float[,] RotateHeights(float[,] heights, int rotation) {
+            return RotateGrid(heights, rotation);
+        }
+
+        //a map of the terrain grid (heights, painted layers) turned as RotateHeights; null stays null
+        public static T[,] RotateGrid<T>(T[,] heights, int rotation) {
+            if (heights == null) return null;
             var tRes = heights.GetLength(0);
-            var heightsRotated = new float[tRes, tRes];
+            var heightsRotated = new T[tRes, tRes];
             for (int y = 0; y < tRes; y++) {
                 for (int x = 0; x < tRes; x++) {
                     switch (rotation) {
@@ -93,7 +99,8 @@ namespace Operations {
 
                 var tRes = CityGroundHelper.heightmapResolution + 1;
                 var heights = GameEngine.Terrain.GetHeights(helper.terrainObj, 0, 0, tRes, tRes);
-                helper.SetHeights(RotateHeights(heights, rotation));
+                var painted = GameEngine.Terrain.GetAllPainted(helper.terrainObj);
+                helper.SetHeights(RotateHeights(heights, rotation), RotateGrid(painted, rotation));
                 History.UndoManager.RecordHeightmapRotation(rotation);
                 manager.FlagAsChanged();
             } finally {

@@ -74,7 +74,7 @@ namespace CityElements.Types.Parsers {
         //the single file types of a category, without the abstract ones
         static Dictionary<string, T> LoadFileTypes<T>(string elementsDir, string category, Dictionary<string, string[]> ancestries, System.Func<string, string, T> create) {
             var res = new Dictionary<string, T>();
-            foreach (var file in Directory.GetFiles(CategoryDir(elementsDir, category))) {
+            foreach (var file in Directory.GetFiles(CategoryDir(elementsDir, category), "*.json")) {
                 if (TI.IsAbstractFile(file)) continue;
                 var key = Path.GetFileNameWithoutExtension(file);
                 res[key] = create(file, key);

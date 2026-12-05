@@ -52,8 +52,13 @@ namespace TerrainModifier {
             loopPos = new Vector3(1, 0, 1) * scaledRange + new Vector3(xBaseDiff, 0, yBaseDiff);
 
             Scan(terrain, point);
-            History.UndoManager.TouchHeights(xBase, yBase, size, size);
+            TouchUndo();
             Deform(terrain, point, delta);
+        }
+
+        //records the area about to change for the undo
+        protected virtual void TouchUndo() {
+            History.UndoManager.TouchHeights(xBase, yBase, size, size);
         }
 
         public virtual void Reset() {

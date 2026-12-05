@@ -1738,7 +1738,17 @@ public static partial class GameEngine {
             return projected;
         }
 
-        public static bool TryProjectPoint(Godot.Vector3 pos, out Godot.Vector3 projected, int collisionMask = 1 << 3, CollisionObject3D exclude = null) {
+        // visibleTerrain: the terrain as drawn, not its base heights (see Terrain.TrySampleBaseHeight), for the objects
+        // placed on the ground once; the elements following the ground use the base, which the terrain conforms to
+        public static bool TryProjectPoint(Godot.Vector3 pos, out Godot.Vector3 projected, int collisionMask = 1 << 3, CollisionObject3D exclude = null,
+            bool visibleTerrain = false) {
+            const int terrainMask = 1 << 3;
+            if (!visibleTerrain && (collisionMask & terrainMask) != 0 && Terrain.TrySampleBaseHeight(pos, out var baseHeight)) {
+                // the highest surface, as for a single ray
+                if (TryProjectPoint(pos, out var other, collisionMask & ~terrainMask, exclude) && other.Y > baseHeight) projected = other;
+                else projected = new Godot.Vector3(pos.X, baseHeight, pos.Z);
+                return true;
+            }
             projected = pos;
             if (collisionMask == 0) return false;
             var godotPos = Vector3.DecodePosition(pos);
@@ -2565,9 +2575,28 @@ public static partial class GameEngine {
     }
 
     public static class Terrain {
+        // Changes of the base heights, which the elements project onto (not of the stamps of the conformed terrain)
         public static ulong HeightmapVersion { get; private set; }
         sealed class HeightmapState {
+            // The base heights: what is edited, saved and projected onto
             public float[,] Heights;
+            // The conformed heights drawn and collided with (base + the stamps of the elements, see TerrainConformer), null
+            // while the core doesn't conform the terrain: then the base is drawn
+            public float[,] Display;
+            // Areas of the base edited since TakeBaseEdits, in program grid coordinates (x, row); BaseReplaced: all of it
+            public readonly List<Rect2I> BaseEdits = new();
+            public bool BaseReplaced;
+            // The Terrain3D control map of each sample (rows along the program's Z, as the heights): the painted layer is
+            // the base texture id (bits 27-31), bit 2 is a hole. Null while nothing was painted.
+            public uint[,] Control;
+            // The layers painted by hand (the base layer map, saved with the city), rows as the heights: a layer index, or
+            // Unpainted. The elements paint over it (see TerrainConformer). Null while nothing was painted.
+            public byte[,] Painted;
+            // The textures the terrain is drawn with instead of the grid (see SetTextureLayers), null for the grid
+            public TextureLayer[] TextureLayers;
+            public Decal BrushDecal;
+            public Godot.Color[] LayerColors;
+            public float LayerTint;
             public float MaxHeight;
             public float TerrainSize;
             public int Resolution;
@@ -2579,6 +2608,10 @@ public static partial class GameEngine {
         }
 
         static readonly ConditionalWeakTable<Node3D, HeightmapState> heightmaps = new();
+        // The terrain of the city (the last one created), for the projections onto the base heights
+        static HeightmapState current;
+
+        static float[,] DisplayHeights(HeightmapState state) => state.Display ?? state.Heights;
 
         public static Node3D CreateTerrainGameObject(float[,] heights, int heightmapResolution, int terrainSize, float maxHeight, ShaderMaterial material, Node3D parent) {
             var terrain = Terrain3D.Instantiate();
@@ -2610,6 +2643,7 @@ public static partial class GameEngine {
                 Data = data
             };
             heightmaps.Add(terrain, state);
+            current = state;
             ApplyMaterial(terrain, state, material);
             ApplyHeightmap(terrain, state, heights, maxHeight);
             return terrain;
@@ -2666,8 +2700,11 @@ public static partial class GameEngine {
             // version of the shader.
             var shaderPath = material?.Shader?.ResourcePath ?? "";
             string overridePath = null;
-            if (shaderPath.EndsWith("/Grid.gdshader", System.StringComparison.OrdinalIgnoreCase)) overridePath = "res://Materials/GridTerrain.gdshader";
+            // With layer textures Terrain3D's own shader draws them (the base texture of the control map) in place of the grid
+            if (shaderPath.EndsWith("/Grid.gdshader", System.StringComparison.OrdinalIgnoreCase)) overridePath = state.TextureLayers != null ? null : "res://Materials/GridTerrain.gdshader";
             else if (shaderPath.EndsWith("/Default.gdshader", System.StringComparison.OrdinalIgnoreCase)) overridePath = "res://Materials/MapTerrain.gdshader";
+            // the auto shader would put another texture on the slopes
+            if (state.TextureLayers != null) terrainMaterial.AutoShader = false;
             // The built-in vertex grid visualizes Terrain3D's mesh topology, which
             // is different from the world-space floor grid used by the editor.
             terrainMaterial.Call("set_show_vertex_grid", false);
@@ -2687,6 +2724,7 @@ public static partial class GameEngine {
                     // Regions are a whole number of region_size cells, so they still overhang the heightmap.
                     float half = state.TerrainSize * 0.5f;
                     terrainMaterial.SetShaderParam("TerrainBounds", new Godot.Vector4(-half, -half, half, half));
+                    ApplyLayerColors(terrainMaterial, state);
                 }
             } else {
                 terrainMaterial.ShaderOverrideEnabled = false;
@@ -2706,6 +2744,14 @@ public static partial class GameEngine {
                     state.Data.RemoveRegion(Terrain3DRegion.Bind(nativeRegion), false);
             }
 
+            state.Heights = heights;
+            if (state.Display != null) {
+                // the stamps are made again on the new base
+                state.Display = (float[,])heights.Clone();
+                state.BaseEdits.Clear();
+                state.BaseReplaced = true;
+                heights = state.Display;
+            }
             // Heights are indexed with rows along the program's Z axis. Godot's Z is
             // reversed, so the rows are flipped to place row 0 at Godot Z = TerrainSize / 2.
             int rows = heights.GetLength(0);
@@ -2723,11 +2769,23 @@ public static partial class GameEngine {
             var images = new Godot.Collections.Array();
             images.Resize(3);
             images[(int)Terrain3DRegion.MapType.Height] = image;
+            if (state.Control != null && state.Control.GetLength(0) == rows && state.Control.GetLength(1) == columns) {
+                var controlValues = new uint[rows * columns];
+                for (int row = 0; row < rows; row++) {
+                    for (int column = 0; column < columns; column++) controlValues[(rows - 1 - row) * columns + column] = state.Control[row, column];
+                }
+                var controlBytes = new byte[controlValues.Length * sizeof(uint)];
+                Buffer.BlockCopy(controlValues, 0, controlBytes, 0, controlBytes.Length);
+                images[(int)Terrain3DRegion.MapType.Control] = Image.CreateFromData(columns, rows, false, Image.Format.Rf, controlBytes);
+            } else {
+                state.Control = null; // another size (e.g. a new heightmap): painted again by TerrainConformer
+            }
+            if (state.Painted != null && (state.Painted.GetLength(0) != rows || state.Painted.GetLength(1) != columns)) state.Painted = null;
             var pos = new Godot.Vector3(-state.TerrainSize * 0.5f, 0, -state.TerrainSize * 0.5f);
             state.Data.ImportImages(images, pos);
             state.Data.CalcHeightRange(true);
             state.Data.UpdateMaps(Terrain3DRegion.MapType.Height, true, true);
-            state.Heights = heights;
+            if (state.Control != null) state.Data.UpdateMaps(Terrain3DRegion.MapType.Control, true, true);
             state.MaxHeight = maxHeight;
             state.Resolution = rows - 1;
             state.DirtyRect = new Rect2I();
@@ -2793,15 +2851,40 @@ public static partial class GameEngine {
             HeightmapVersion++;
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
-                    state.Heights[yBase + y, xBase + x] = Mathf.Clamp(heights[y, x], 0f, 1f);
+                    var value = Mathf.Clamp(heights[y, x], 0f, 1f);
+                    state.Heights[yBase + y, xBase + x] = value;
+                    // the conformed terrain shows the new base until its stamps are made again
+                    if (state.Display != null) state.Display[yBase + y, xBase + x] = value;
                 }
             }
+            if (state.Display != null) state.BaseEdits.Add(new Rect2I(xBase, yBase, width, height));
+            UploadDisplay(terrainObj, state, xBase, yBase, width, height);
+        }
+
+        // Writes normalized (0-1) heights of the conformed terrain (see TerrainConformer), without changing the base: the
+        // elements projected onto the ground don't move. Ignored while the conformed terrain is off.
+        public static void SetConformedHeights(Node3D terrainObj, int xBase, int yBase, float[,] heights) {
+            if (terrainObj is not Terrain3D || !heightmaps.TryGetValue(terrainObj, out var state) || state.Display == null || state.Data == null) return;
+            int height = heights.GetLength(0);
+            int width = heights.GetLength(1);
+            if (width == 0 || height == 0) return;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    state.Display[yBase + y, xBase + x] = Mathf.Clamp(heights[y, x], 0f, 1f);
+                }
+            }
+            UploadDisplay(terrainObj, state, xBase, yBase, width, height);
+        }
+
+        // Uploads an area of the drawn heights to the Terrain3D regions and their collision.
+        static void UploadDisplay(Node3D terrainObj, HeightmapState state, int xBase, int yBase, int width, int height) {
+            var display = DisplayHeights(state);
 
             // The heightmap was imported with its first pixel at -TerrainSize / 2, in vertex spacing units,
             // and with its rows flipped (see ApplyHeightmap).
             var spacing = state.TerrainSize / state.Resolution;
             int origin = Mathf.RoundToInt(-state.TerrainSize * 0.5f / spacing);
-            int rows = state.Heights.GetLength(0);
+            int rows = display.GetLength(0);
             var editedRect = new Rect2I(xBase, rows - yBase - height, width, height);
             int x0 = editedRect.Position.X + origin, y0 = editedRect.Position.Y + origin;
             int x1 = x0 + width - 1, y1 = y0 + height - 1;
@@ -2822,7 +2905,7 @@ public static partial class GameEngine {
                     int fromY = System.Math.Max(y0, ry * regionSize), toY = System.Math.Min(y1, (ry + 1) * regionSize - 1);
                     for (int gy = fromY; gy <= toY; gy++) {
                         for (int gx = fromX; gx <= toX; gx++) {
-                            var h = (state.Heights[rows - 1 - (gy - origin), gx - origin] - 0.5f) * 2f * state.MaxHeight;
+                            var h = (display[rows - 1 - (gy - origin), gx - origin] - 0.5f) * 2f * state.MaxHeight;
                             image.SetPixel(gx - rx * regionSize, gy - ry * regionSize, new Godot.Color(h, 0, 0, 1));
                         }
                     }
@@ -2862,7 +2945,8 @@ public static partial class GameEngine {
             int regionSize = state.RegionSize;
             int shapeSize = regionSize + 1;
             float regionWorldSize = regionSize * spacing;
-            int rows = state.Heights.GetLength(0);
+            var display = DisplayHeights(state);
+            int rows = display.GetLength(0);
             int shapeCount = PhysicsServer3D.BodyGetShapeCount(body);
             for (int i = 0; i < shapeCount; i++) {
                 // Shapes are centered on their region.
@@ -2884,7 +2968,9 @@ public static partial class GameEngine {
                     for (int column = updateRect.Position.X; column < updateRect.End.X; column++) {
                         int x = column - shapeRect.Position.X;
                         // Terrain3D stores the array rotated by -90 degrees and rotates the shape by +90 degrees.
-                        shapeHeights[shapeSize - 1 - z + x * shapeSize] = (Mathf.Clamp(state.Heights[rows - 1 - row, column], 0f, 1f) - 0.5f) * 2f * state.MaxHeight;
+                        var hole = state.Control != null && (state.Control[rows - 1 - row, column] & HoleBit) != 0;
+                        shapeHeights[shapeSize - 1 - z + x * shapeSize] = hole ? float.NaN
+                            : (Mathf.Clamp(display[rows - 1 - row, column], 0f, 1f) - 0.5f) * 2f * state.MaxHeight;
                     }
                 }
                 float min = float.MaxValue, max = float.MinValue;
@@ -2898,6 +2984,288 @@ public static partial class GameEngine {
                 data["max_height"] = max;
                 PhysicsServer3D.ShapeSetData(shape, data);
             }
+        }
+
+        public const uint HoleBit = 1u << 2;
+        const int BaseTextureShift = 27;
+
+        public static uint EncodeControl(int layer, bool hole) {
+            return ((uint)(layer & 0x1F) << BaseTextureShift) | (hole ? HoleBit : 0);
+        }
+
+        public static int ControlLayer(uint control) => (int)(control >> BaseTextureShift & 0x1F);
+        public static bool ControlHole(uint control) => (control & HoleBit) != 0;
+
+        // The control values (see EncodeControl) of an area, indexed [row, column] as the heights; zeros if never set.
+        public static uint[,] GetControl(Node3D terrainObj, int xBase, int yBase, int width, int height) {
+            var res = new uint[height, width];
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Control == null) return res;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) res[y, x] = state.Control[yBase + y, xBase + x];
+            }
+            return res;
+        }
+
+        // Writes the control values of an area (the painted layers and the holes) to the Terrain3D regions, and the holes
+        // to the collision. Clear: forget the control map (all samples back to layer 0 without holes).
+        public static void SetControl(Node3D terrainObj, int xBase, int yBase, uint[,] values) {
+            if (terrainObj is not Terrain3D || !heightmaps.TryGetValue(terrainObj, out var state) || state.Heights == null || state.Data == null) return;
+            int height = values.GetLength(0), width = values.GetLength(1);
+            if (width == 0 || height == 0) return;
+            state.Control ??= new uint[state.Heights.GetLength(0), state.Heights.GetLength(1)];
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) state.Control[yBase + y, xBase + x] = values[y, x];
+            }
+            var spacing = state.TerrainSize / state.Resolution;
+            int origin = Mathf.RoundToInt(-state.TerrainSize * 0.5f / spacing);
+            int rows = state.Heights.GetLength(0);
+            var editedRect = new Rect2I(xBase, rows - yBase - height, width, height);
+            int x0 = editedRect.Position.X + origin, y0 = editedRect.Position.Y + origin;
+            int x1 = x0 + width - 1, y1 = y0 + height - 1;
+            var regionSize = state.RegionSize;
+            if (regionSize <= 0) {
+                var firstRegion = state.Data.GetRegionp(new Godot.Vector3(x0 * spacing, 0, y0 * spacing));
+                if (firstRegion != null) regionSize = state.RegionSize = (int)firstRegion.RegionSize;
+            }
+            if (regionSize <= 0) return;
+            var editedRegions = new List<Terrain3DRegion>();
+            for (int ry = FloorDiv(y0, regionSize); ry <= FloorDiv(y1, regionSize); ry++) {
+                for (int rx = FloorDiv(x0, regionSize); rx <= FloorDiv(x1, regionSize); rx++) {
+                    var region = state.Data.GetRegion(new Vector2I(rx, ry));
+                    if (region == null) continue;
+                    var image = region.GetMap(Terrain3DRegion.MapType.Control);
+                    if (image == null) continue;
+                    int fromX = System.Math.Max(x0, rx * regionSize), toX = System.Math.Min(x1, (rx + 1) * regionSize - 1);
+                    int fromY = System.Math.Max(y0, ry * regionSize), toY = System.Math.Min(y1, (ry + 1) * regionSize - 1);
+                    for (int gy = fromY; gy <= toY; gy++) {
+                        for (int gx = fromX; gx <= toX; gx++) {
+                            var bits = state.Control[rows - 1 - (gy - origin), gx - origin];
+                            image.SetPixel(gx - rx * regionSize, gy - ry * regionSize, new Godot.Color(BitConverter.Int32BitsToSingle((int)bits), 0, 0, 1));
+                        }
+                    }
+                    region.Edited = true;
+                    editedRegions.Add(region);
+                }
+            }
+            if (editedRegions.Count == 0) return;
+            state.Data.UpdateMaps(Terrain3DRegion.MapType.Control, false, false);
+            foreach (var region in editedRegions) region.Edited = false;
+            state.DirtyRect = state.DirtyRect.Size.X == 0 ? editedRect : state.DirtyRect.Merge(editedRect);
+            SyncHeightmap(terrainObj);
+        }
+
+        // The colours the editor tints the painted layers with (alpha: opacity, 0 for none), tint: their strength (0: off)
+        public static void SetLayerColors(Node3D terrainObj, Godot.Color[] colors, float tint) {
+            if (terrainObj is not Terrain3D terrain || !heightmaps.TryGetValue(terrainObj, out var state)) return;
+            state.LayerColors = colors;
+            state.LayerTint = tint;
+            if (terrain.Material is Terrain3DMaterial terrainMaterial && terrainMaterial.ShaderOverrideEnabled) ApplyLayerColors(terrainMaterial, state);
+        }
+
+        static void ApplyLayerColors(Terrain3DMaterial terrainMaterial, HeightmapState state) {
+            var colors = new Godot.Color[32];
+            if (state.LayerColors != null) System.Array.Copy(state.LayerColors, colors, System.Math.Min(32, state.LayerColors.Length));
+            terrainMaterial.SetShaderParam("LayerColors", colors);
+            terrainMaterial.SetShaderParam("LayerTint", state.LayerColors == null ? 0f : state.LayerTint);
+        }
+
+        // The layers painted by hand (see HeightmapState.Painted)
+
+        public const byte Unpainted = 255;
+
+        // The painted layers of an area, indexed [row, column] as the heights (Unpainted where nothing was painted)
+        public static byte[,] GetPainted(Node3D terrainObj, int xBase, int yBase, int width, int height) {
+            var res = new byte[height, width];
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Painted == null) {
+                for (int y = 0; y < height; y++) {
+                    for (int x = 0; x < width; x++) res[y, x] = Unpainted;
+                }
+                return res;
+            }
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) res[y, x] = state.Painted[yBase + y, xBase + x];
+            }
+            return res;
+        }
+
+        // Writes the painted layers of an area; the conformed layers of the area are made again (TerrainConformer)
+        public static void SetPainted(Node3D terrainObj, int xBase, int yBase, byte[,] values) {
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Heights == null) return;
+            int height = values.GetLength(0), width = values.GetLength(1);
+            if (width == 0 || height == 0) return;
+            if (state.Painted == null) {
+                state.Painted = new byte[state.Heights.GetLength(0), state.Heights.GetLength(1)];
+                FillUnpainted(state.Painted);
+            }
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) state.Painted[yBase + y, xBase + x] = values[y, x];
+            }
+            if (state.Display != null) state.BaseEdits.Add(new Rect2I(xBase, yBase, width, height));
+        }
+
+        // All the painted layers (a copy), null if nothing was painted
+        public static byte[,] GetAllPainted(Node3D terrainObj) {
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Painted == null) return null;
+            return (byte[,])state.Painted.Clone();
+        }
+
+        // Replaces all the painted layers (null: nothing painted); ignored if the size isn't the one of the heightmap
+        public static void SetAllPainted(Node3D terrainObj, byte[,] values) {
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Heights == null) return;
+            if (values != null && (values.GetLength(0) != state.Heights.GetLength(0) || values.GetLength(1) != state.Heights.GetLength(1))) {
+                LogWarning("The painted terrain layers don't match the size of the heightmap and were discarded.");
+                values = null;
+            }
+            state.Painted = values == null ? null : (byte[,])values.Clone();
+            if (state.Display != null) state.BaseReplaced = true;
+        }
+
+        static void FillUnpainted(byte[,] values) {
+            for (int y = 0; y < values.GetLength(0); y++) {
+                for (int x = 0; x < values.GetLength(1); x++) values[y, x] = Unpainted;
+            }
+        }
+
+        // The texture of a painted layer, for the textured display
+        public sealed class TextureLayer {
+            public Godot.Image Albedo; //null: a flat Color
+            public Godot.Color Color;
+            public float Size = 4; //meters per repetition
+        }
+
+        const int LayerTextureSize = 512;
+
+        // Draws the terrain with a texture per layer (index = the layer of the control map) instead of the grid; null: the grid
+        public static void SetTextureLayers(Node3D terrainObj, TextureLayer[] layers) {
+            if (terrainObj is not Terrain3D terrain || !heightmaps.TryGetValue(terrainObj, out var state)) return;
+            state.TextureLayers = layers;
+            if (layers != null) {
+                // Terrain3D builds a texture array from the assets: all the textures need the same size and format
+                var assets = Terrain3DAssets.Instantiate();
+                var normal = Image.CreateEmpty(LayerTextureSize, LayerTextureSize, false, Image.Format.Rgba8);
+                normal.Fill(new Godot.Color(0.5f, 0.5f, 1f, 0.8f)); //flat, rough (the alpha is the roughness)
+                normal.GenerateMipmaps();
+                var normalTexture = ImageTexture.CreateFromImage(normal);
+                for (int i = 0; i < layers.Length && i < 32; i++) {
+                    var asset = Terrain3DTextureAsset.Instantiate();
+                    asset.Name = "layer" + i;
+                    asset.AlbedoTexture = ImageTexture.CreateFromImage(LayerImage(layers[i]));
+                    asset.NormalTexture = normalTexture;
+                    asset.UvScale = 1.0 / System.Math.Max(0.01f, layers[i].Size);
+                    assets.SetTexture(i, asset);
+                }
+                terrain.Assets = assets;
+            } else if (state.BrushDecal != null) {
+                state.BrushDecal.Visible = false;
+            }
+            ApplyMaterial(terrainObj, state, state.SurfaceMaterial);
+        }
+
+        public static bool IsTextured(Node3D terrainObj) {
+            return terrainObj != null && heightmaps.TryGetValue(terrainObj, out var state) && state.TextureLayers != null;
+        }
+
+        static Image LayerImage(TextureLayer layer) {
+            Image res;
+            if (layer.Albedo != null && !layer.Albedo.IsEmpty()) {
+                res = (Image)layer.Albedo.Duplicate();
+                if (res.IsCompressed()) res.Decompress();
+                res.ClearMipmaps();
+                res.Convert(Image.Format.Rgba8);
+                if (res.GetWidth() != LayerTextureSize || res.GetHeight() != LayerTextureSize) res.Resize(LayerTextureSize, LayerTextureSize, Image.Interpolation.Cubic);
+            } else {
+                res = Image.CreateEmpty(LayerTextureSize, LayerTextureSize, false, Image.Format.Rgba8);
+                res.Fill(new Godot.Color(layer.Color.R, layer.Color.G, layer.Color.B, 1));
+            }
+            res.GenerateMipmaps();
+            return res;
+        }
+
+        // The circle of the terrain brush with the textured display (the grid shader draws its own): center in program
+        // coordinates, radius 0 hides it
+        public static void SetBrushCircle(Node3D terrainObj, Godot.Vector3 center, float radius) {
+            if (terrainObj is not Terrain3D terrain || !heightmaps.TryGetValue(terrainObj, out var state)) return;
+            if (state.TextureLayers == null || radius <= 0) {
+                if (state.BrushDecal != null) state.BrushDecal.Visible = false;
+                return;
+            }
+            if (state.BrushDecal == null || !GodotObject.IsInstanceValid(state.BrushDecal)) {
+                const int size = 128;
+                var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+                for (int y = 0; y < size; y++) {
+                    for (int x = 0; x < size; x++) {
+                        var d = new Godot.Vector2(x + 0.5f - size * 0.5f, y + 0.5f - size * 0.5f).Length() / (size * 0.5f);
+                        image.SetPixel(x, y, d > 1 ? new Godot.Color(0, 0, 0, 0) : d > 0.95f ? new Godot.Color(1, 1, 1, 0.9f) : new Godot.Color(1, 0, 0, 0.25f));
+                    }
+                }
+                image.GenerateMipmaps();
+                state.BrushDecal = new Decal { Name = "BrushCircle", TextureAlbedo = ImageTexture.CreateFromImage(image), CullMask = (uint)terrain.RenderLayers };
+                terrain.AddChild(state.BrushDecal);
+            }
+            state.BrushDecal.Visible = true;
+            state.BrushDecal.Size = new Godot.Vector3(radius * 2, System.Math.Max(100, radius * 4), radius * 2);
+            state.BrushDecal.GlobalPosition = Vector3.EncodePosition(center);
+        }
+
+        // Switches the conformed terrain on (a copy of the base, which TerrainConformer stamps) or off (the base is drawn).
+        public static void SetConformEnabled(Node3D terrainObj, bool enabled) {
+            if (!heightmaps.TryGetValue(terrainObj, out var state) || state.Heights == null) return;
+            if (enabled == (state.Display != null)) return;
+            var hadDisplay = state.Display != null;
+            state.Display = enabled ? (float[,])state.Heights.Clone() : null;
+            if (!enabled) state.Control = null;
+            state.BaseEdits.Clear();
+            state.BaseReplaced = enabled;
+            if (hadDisplay) ApplyHeightmap(terrainObj, state, state.Heights, state.MaxHeight); // the stamps disappear
+        }
+
+        public static bool IsConformEnabled(Node3D terrainObj) {
+            return terrainObj != null && heightmaps.TryGetValue(terrainObj, out var state) && state.Display != null;
+        }
+
+        // The areas of the base edited since the last call (program grid coordinates: x, row), or all of it (replaced)
+        public static List<Rect2I> TakeBaseEdits(Node3D terrainObj, out bool replaced) {
+            replaced = false;
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state)) return new List<Rect2I>();
+            replaced = state.BaseReplaced;
+            state.BaseReplaced = false;
+            var res = new List<Rect2I>(state.BaseEdits);
+            state.BaseEdits.Clear();
+            return res;
+        }
+
+        // Normalized (0-1) heights of the conformed terrain (the base while it's off), indexed [y, x] (row, column).
+        public static float[,] GetConformedHeights(Node3D terrainObj, int xBase, int yBase, int width, int height) {
+            var res = new float[height, width];
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Heights == null) return res;
+            var display = DisplayHeights(state);
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    res[y, x] = display[yBase + y, xBase + x];
+                }
+            }
+            return res;
+        }
+
+        // The height of the base terrain under a point of the program (bilinear), while the conformed terrain is on: the
+        // elements follow the base, the conformed terrain follows the elements. False while it's off (the collision of the
+        // terrain is then the base itself) or outside the terrain.
+        public static bool TrySampleBaseHeight(Godot.Vector3 pos, out float height) {
+            height = 0;
+            var state = current;
+            if (state?.Display == null || state.Heights == null || state.Resolution <= 0) return false;
+            var spacing = state.TerrainSize / state.Resolution;
+            var gx = (pos.X + state.TerrainSize * 0.5f) / spacing;
+            var gz = (pos.Z + state.TerrainSize * 0.5f) / spacing;
+            int rows = state.Heights.GetLength(0), columns = state.Heights.GetLength(1);
+            if (!(gx >= 0 && gz >= 0 && gx <= columns - 1 && gz <= rows - 1)) return false;
+            int x0 = System.Math.Min((int)gx, columns - 2), z0 = System.Math.Min((int)gz, rows - 2);
+            float fx = gx - x0, fz = gz - z0;
+            float h00 = Mathf.Clamp(state.Heights[z0, x0], 0f, 1f), h10 = Mathf.Clamp(state.Heights[z0, x0 + 1], 0f, 1f);
+            float h01 = Mathf.Clamp(state.Heights[z0 + 1, x0], 0f, 1f), h11 = Mathf.Clamp(state.Heights[z0 + 1, x0 + 1], 0f, 1f);
+            var value = (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz;
+            height = (value - 0.5f) * 2f * state.MaxHeight;
+            return true;
         }
 
         static int FloorDiv(int a, int b) {

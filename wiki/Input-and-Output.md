@@ -14,6 +14,8 @@ The struct contains:
 |---|---|
 | `heightmapResolution`, `terrainSize`, `maxHeight` | Terrain settings. |
 | `heightMap` | Terrain heights: raw bytes from `GameEngine.Terrain.GetHeightBytes`, Deflate-compressed, Base64-encoded (empty for a new city). |
+| `terrainLayers` | The terrain layers painted by hand (cores with a [heightmap terrain](Core-Heightmap-Terrain)): one byte per heightmap sample, in the order of `heightMap`, the index of the layer or 255 for none, Deflate-compressed, Base64-encoded. Omitted when nothing was painted. |
+| `terrain` | Only for the cores whose heightmap is the real ground (`terrain.export` in their `settings.json`): the grid, and the names of three files next to the JSON with the conformed heights, the painted layers and the holes. See [Core Heightmap Terrain](Core-Heightmap-Terrain#export); `Files/python/ExportedTerrain.py` reads them. The program deletes the files with the JSON after running an exporter. |
 | `cityProperties` | State of the city properties. |
 | `meshes` | Mesh instances: `id`, `name`, `mesh` (relative path), `settings` (with the mesh instance type, `type`), `position`, `scale`, `rotation`. |
 | `roads` | `id`, `name`, `state`, `instanceState`, control `points`, `pointRotations` (yaw and roll of each point in degrees, missing when they are all zero), `startIntersectionId`, `endIntersectionId` (-1 if none). |
@@ -82,7 +84,7 @@ Top-level structure (`ExportedCity`):
 | `meshDict` | Every mesh file used by props and mesh instances: `name` (path) and bounds. |
 | `roads` | `data` (see below), `points`, intersection ids. |
 | `intersections` | `data`, `center`, `roads` (ids), `roadsThrough` (road pieces generated across the intersection, same format as roads). |
-| `terrainPatches` | `data`, perimeter and internal points. |
+| `terrainPatches` | `data`, perimeter and internal points. With a heightmap terrain, the patches painting a layer also have `terrainMode` and `paintLayer`. |
 | `buildingLines` | `data`, `linePoints`, `sides`, `buildings` (each with `front`, `left`, `right`, `back` sides, `roof` and splines). Each side has its merged `data.mesh`, plus `meshDict`, `facades` and `paramMeshes` with the block instancing data. |
 | `polygonalBuildings` | `data` (with the merged mesh and collider), `points` (the points of the outline, in its order), `wallPoints` (for each wall, the index of the point its edge starts at; the edge goes to the next point), `selfIntersecting` (the outline crosses itself), `roof` and `walls` (buildings as in the building lines, with only the `front` side). |
 | `meshInstances` | `id`, `name`, `type` (the mesh instance type, null for the parametric objects), `settings`, `reference` (`meshId` into `meshDict`, position, scale, rotation). |

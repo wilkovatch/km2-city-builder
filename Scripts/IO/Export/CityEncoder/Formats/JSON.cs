@@ -50,6 +50,12 @@ namespace CityEncoder {
                 savedCity.heightmapResolution = CityGroundHelper.heightmapResolution;
                 savedCity.terrainSize = CityGroundHelper.terrainSize;
                 savedCity.heightMap = GetEncodedHeights(manager);
+                var painted = GameEngine.Terrain.GetAllPainted(manager.builder.helper.terrainObj);
+                if (painted != null) {
+                    var paintedBytes = new byte[painted.Length];
+                    System.Buffer.BlockCopy(painted, 0, paintedBytes, 0, paintedBytes.Length);
+                    savedCity.terrainLayers = System.Convert.ToBase64String(Compress(paintedBytes));
+                }
                 savedCity.maxHeight = CityGroundHelper.maxHeight;
             } catch (System.Exception e) {
                 GameEngine.LogError(e.ToString());

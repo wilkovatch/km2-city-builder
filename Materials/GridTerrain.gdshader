@@ -61,6 +61,10 @@ uniform float YOffset = -0.16; // the grid is drawn 0.16 below the surface so ro
 // Heightmap extent in world XZ (min x, min z, max x, max z), set by GameEngine.Terrain. Terrain3D
 // regions are a fixed size, so they overhang the heightmap and must be clipped at the terrain edge.
 uniform vec4 TerrainBounds = vec4(-1e20, -1e20, 1e20, 1e20);
+// The painted layers of the core (base texture id of the control map), set by GameEngine.Terrain.SetLayerColors:
+// the colour of each layer, its alpha the opacity of the tint (0 for the unpainted layer); LayerTint 0 turns it off.
+uniform vec4 LayerColors[32];
+uniform float LayerTint = 0.0;
 
 ////////////////////////
 // Vertex
@@ -155,6 +159,16 @@ float grid_level(vec2 coord) {
 	return 1.0 - min(min(d.x, d.y), 1.0);
 }
 
+// The tint of the painted layer of the nearest sample
+vec4 layer_color(vec2 uv) {
+	if (LayerTint <= 0.0) return vec4(0.0);
+	ivec3 index = get_index_coord(uv, FRAGMENT_PASS);
+	if (index.z < 0) return vec4(0.0);
+	uint control = floatBitsToUint(texelFetch(_control_maps, index, 0)).r;
+	vec4 color = LayerColors[int(control >> 27u & 0x1Fu)];
+	return vec4(color.rgb, color.a * LayerTint);
+}
+
 ////////////////////////
 // Fragment
 ////////////////////////
@@ -182,4 +196,7 @@ void fragment() {
 	// Rendered to an HDR target, so only alpha saturates (keeps the circle red over white lines).
 	ALBEDO = grid_col.rgb + circle.rgb;
 	ALPHA = clamp(grid_col.a + circle.a, 0.0, 1.0);
+	vec4 layer = layer_color(uv);
+	ALBEDO = mix(layer.rgb, ALBEDO, ALPHA);
+	ALPHA = max(ALPHA, layer.a);
 }

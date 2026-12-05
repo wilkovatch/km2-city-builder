@@ -62,13 +62,17 @@ namespace History {
         long Bytes { get; }
     }
 
-    //The heightmap tiles touched by a brush stroke, before and after
-    sealed class HeightmapTilesChange : IRawChange {
+    //The tiles of a map of the terrain grid (the heights, the painted layers) touched by an action, before and after
+    abstract class TilesChange<T> : IRawChange {
         public const int TileSize = 64;
-        public readonly Dictionary<(int x, int y), float[,]> before = new Dictionary<(int, int), float[,]>();
-        public readonly Dictionary<(int x, int y), float[,]> after = new Dictionary<(int, int), float[,]>();
+        public readonly Dictionary<(int x, int y), T[,]> before = new Dictionary<(int, int), T[,]>();
+        public readonly Dictionary<(int x, int y), T[,]> after = new Dictionary<(int, int), T[,]>();
         //the tiles as a later transaction found them, before the update that finalizes this one
-        public readonly Dictionary<(int x, int y), float[,]> afterOverride = new Dictionary<(int, int), float[,]>();
+        public readonly Dictionary<(int x, int y), T[,]> afterOverride = new Dictionary<(int, int), T[,]>();
+
+        protected abstract T[,] Read(Node3D terrain, int x, int y, int width, int height);
+        protected abstract void Write(ElementManager manager, Dictionary<(int x, int y), T[,]> tiles);
+        protected abstract int SampleBytes { get; }
 
         static (int x, int y, int w, int h) GetTileRect(Node3D terrain, (int x, int y) tile) {
             var res = GameEngine.Terrain.GetHeightmapResolution(terrain);
@@ -77,9 +81,9 @@ namespace History {
             return (x, y, Mathf.Min(TileSize, res - x), Mathf.Min(TileSize, res - y));
         }
 
-        public static float[,] ReadTile(Node3D terrain, (int x, int y) tile) {
+        T[,] ReadTile(Node3D terrain, (int x, int y) tile) {
             var r = GetTileRect(terrain, tile);
-            return GameEngine.Terrain.GetHeights(terrain, r.x, r.y, r.w, r.h);
+            return Read(terrain, r.x, r.y, r.w, r.h);
         }
 
         //returns the tiles captured for the first time
@@ -117,11 +121,12 @@ namespace History {
             }
         }
 
-        static bool AreEqual(float[,] a, float[,] b) {
+        static bool AreEqual(T[,] a, T[,] b) {
             if (a.GetLength(0) != b.GetLength(0) || a.GetLength(1) != b.GetLength(1)) return false;
+            var comparer = EqualityComparer<T>.Default;
             for (int y = 0; y < a.GetLength(0); y++) {
                 for (int x = 0; x < a.GetLength(1); x++) {
-                    if (a[y, x] != b[y, x]) return false;
+                    if (!comparer.Equals(a[y, x], b[y, x])) return false;
                 }
             }
             return true;
@@ -130,24 +135,41 @@ namespace History {
         public bool IsEmpty => before.Count == 0;
 
         //the earlier change keeps its "before" tiles, the later one provides the "after" ones
-        public void MergeLater(HeightmapTilesChange later) {
+        public void MergeLater(TilesChange<T> later) {
             foreach (var tile in later.before.Keys) {
                 if (!before.ContainsKey(tile)) before[tile] = later.before[tile];
                 after[tile] = later.after[tile];
             }
         }
 
-        void Write(ElementManager manager, Dictionary<(int x, int y), float[,]> tiles) {
+        public void Undo(ElementManager manager) => Write(manager, before);
+        public void Redo(ElementManager manager) => Write(manager, after);
+        public long Bytes => 2L * before.Count * TileSize * TileSize * SampleBytes;
+    }
+
+    //The heightmap tiles touched by a brush stroke
+    sealed class HeightmapTilesChange : TilesChange<float> {
+        protected override float[,] Read(Node3D terrain, int x, int y, int width, int height) => GameEngine.Terrain.GetHeights(terrain, x, y, width, height);
+        protected override int SampleBytes => sizeof(float);
+
+        protected override void Write(ElementManager manager, Dictionary<(int x, int y), float[,]> tiles) {
             var terrain = manager.builder.helper.terrainObj;
             foreach (var tile in tiles) {
                 GameEngine.Terrain.SetHeightsDelayLOD(terrain, tile.Key.x * TileSize, tile.Key.y * TileSize, tile.Value);
             }
             GameEngine.Terrain.SyncHeightmap(terrain);
         }
+    }
 
-        public void Undo(ElementManager manager) => Write(manager, before);
-        public void Redo(ElementManager manager) => Write(manager, after);
-        public long Bytes => 2L * before.Count * TileSize * TileSize * sizeof(float);
+    //The tiles of the layers painted by hand touched by a paint stroke
+    sealed class LayerTilesChange : TilesChange<byte> {
+        protected override byte[,] Read(Node3D terrain, int x, int y, int width, int height) => GameEngine.Terrain.GetPainted(terrain, x, y, width, height);
+        protected override int SampleBytes => 1;
+
+        protected override void Write(ElementManager manager, Dictionary<(int x, int y), byte[,]> tiles) {
+            var terrain = manager.builder.helper.terrainObj;
+            foreach (var tile in tiles) GameEngine.Terrain.SetPainted(terrain, tile.Key.x * TileSize, tile.Key.y * TileSize, tile.Value);
+        }
     }
 
     //The whole heightmap, compressed (for the heightmap import)
@@ -215,7 +237,8 @@ namespace History {
             var helper = manager.builder.helper;
             var tRes = CityGroundHelper.heightmapResolution + 1;
             var heights = GameEngine.Terrain.GetHeights(helper.terrainObj, 0, 0, tRes, tRes);
-            helper.SetHeights(Operations.City.RotateHeights(heights, rot));
+            var painted = GameEngine.Terrain.GetAllPainted(helper.terrainObj);
+            helper.SetHeights(Operations.City.RotateHeights(heights, rot), Operations.City.RotateGrid(painted, rot));
         }
 
         public void Undo(ElementManager manager) => Rotate(manager, Inverse(rotation));
@@ -228,15 +251,17 @@ namespace History {
         public object coalesceKey;
         public readonly Dictionary<int, ElementChange> elements = new Dictionary<int, ElementChange>();
         public HeightmapTilesChange tiles;
+        public LayerTilesChange layerTiles;
         public readonly List<IRawChange> raw = new List<IRawChange>();
 
-        public bool IsEmpty => elements.Count == 0 && (tiles == null || tiles.IsEmpty) && raw.Count == 0;
+        public bool IsEmpty => elements.Count == 0 && (tiles == null || tiles.IsEmpty) && (layerTiles == null || layerTiles.IsEmpty) && raw.Count == 0;
 
         public long Bytes {
             get {
                 long res = 64;
                 foreach (var c in elements.Values) res += c.Bytes;
                 if (tiles != null) res += tiles.Bytes;
+                if (layerTiles != null) res += layerTiles.Bytes;
                 foreach (var r in raw) res += r.Bytes;
                 return res;
             }
@@ -258,6 +283,10 @@ namespace History {
                 if (tiles == null) tiles = later.tiles;
                 else tiles.MergeLater(later.tiles);
             }
+            if (later.layerTiles != null) {
+                if (layerTiles == null) layerTiles = later.layerTiles;
+                else layerTiles.MergeLater(later.layerTiles);
+            }
             raw.AddRange(later.raw);
         }
     }
@@ -267,6 +296,7 @@ namespace History {
         public object coalesceKey;
         public readonly Dictionary<int, (ElementKind kind, Memento before)> touched = new Dictionary<int, (ElementKind, Memento)>();
         public HeightmapTilesChange tiles;
+        public LayerTilesChange layerTiles;
         public readonly List<IRawChange> raw = new List<IRawChange>();
         public FullHeightmapChange fullHeightmap;
         public Dictionary<Node3D, List<TerrainPoint>> anchoredPoints; //built when first needed
@@ -485,6 +515,22 @@ namespace History {
             }
         }
 
+        //the layers painted by hand in an area of the grid, before a paint stroke
+        public static void TouchLayers(int xBase, int yBase, int width, int height) {
+            if (!Recording) return;
+            var terrain = manager?.builder?.helper?.terrainObj;
+            if (terrain == null) return;
+            if (current.layerTiles == null) current.layerTiles = new LayerTilesChange();
+            foreach (var tile in current.layerTiles.CaptureBefore(terrain, xBase, yBase, width, height)) {
+                for (int i = queued.Count - 1; i >= 0; i--) {
+                    var tiles = queued[i].layerTiles;
+                    if (tiles == null || !tiles.before.ContainsKey(tile)) continue;
+                    if (!tiles.afterOverride.ContainsKey(tile)) tiles.afterOverride[tile] = current.layerTiles.before[tile];
+                    break;
+                }
+            }
+        }
+
         public static void TouchWholeHeightmap() {
             if (!Recording || current.fullHeightmap != null) return;
             var terrain = manager?.builder?.helper?.terrainObj;
@@ -558,6 +604,10 @@ namespace History {
             if (t.tiles != null && terrain != null) {
                 t.tiles.CaptureAfter(terrain);
                 if (!t.tiles.IsEmpty) entry.tiles = t.tiles;
+            }
+            if (t.layerTiles != null && terrain != null) {
+                t.layerTiles.CaptureAfter(terrain);
+                if (!t.layerTiles.IsEmpty) entry.layerTiles = t.layerTiles;
             }
             entry.raw.AddRange(t.raw);
             if (t.fullHeightmap != null && terrain != null) {
@@ -790,9 +840,11 @@ namespace History {
                 //terrain first, so that the elements projected on it follow
                 if (undo) {
                     if (entry.tiles != null) entry.tiles.Undo(manager);
+                    if (entry.layerTiles != null) entry.layerTiles.Undo(manager);
                     for (int i = entry.raw.Count - 1; i >= 0; i--) entry.raw[i].Undo(manager);
                 } else {
                     if (entry.tiles != null) entry.tiles.Redo(manager);
+                    if (entry.layerTiles != null) entry.layerTiles.Redo(manager);
                     foreach (var r in entry.raw) r.Redo(manager);
                 }
 

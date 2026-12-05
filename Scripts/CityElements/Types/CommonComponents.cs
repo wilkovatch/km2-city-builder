@@ -161,6 +161,22 @@ namespace CityElements.Types {
         public string geometry; //"<module>.<function>" of the lua folder of the core
     }
 
+    //how an element of a type shapes the heightmap terrain (see TerrainConformer and the Core Terrain page of the wiki):
+    //each value is an expression over the variables of the element (a string), or a plain number or boolean
+    public class TerrainStampInfo {
+        public object enabled; //boolean, default true
+        public object depth; //meters under the up-facing surfaces of the mesh, default 0
+        public object margin; //meters around the footprint flattened as the footprint itself, default 0
+        public object falloff; //width of the blended shoulder in meters, default 0
+        public string falloffCurve; //"smooth" (default) or "linear"
+        public object maxRaise; //how far the stamp may raise the base terrain, default unlimited
+        public object maxLower; //how far it may lower it, default unlimited
+        public object priority; //between overlapping footprints the higher priority wins, default 0
+        public object hole; //boolean: the footprint is a hole of the terrain, default false
+        public string paintLayer; //a terrain layer of the core painted under the footprint, null for none
+        public object paintFalloff; //boolean: the shoulder is painted too, default false
+    }
+
     public abstract class SubObjectWithLocalDefinitions {
         public Definition[] localDefinitions;
     }

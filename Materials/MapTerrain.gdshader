@@ -60,6 +60,10 @@ uniform float Opacity = 1.0;
 // Heightmap extent in world XZ (min x, min z, max x, max z), set by GameEngine.Terrain. Terrain3D
 // regions are a fixed size, so they overhang the heightmap and must be clipped at the terrain edge.
 uniform vec4 TerrainBounds = vec4(-1e20, -1e20, 1e20, 1e20);
+// The painted layers of the core (base texture id of the control map), set by GameEngine.Terrain.SetLayerColors:
+// the colour of each layer, its alpha the opacity of the tint (0 for the unpainted layer); LayerTint 0 turns it off.
+uniform vec4 LayerColors[32];
+uniform float LayerTint = 0.0;
 uniform float YOffset = -0.16; // the overlay is drawn 0.16 below the surface so road meshes stay on top
 
 ////////////////////////
@@ -162,6 +166,16 @@ vec2 map_uv(vec3 world) {
 	return vec2(world.x + Size.y, Size.w - world.z) / Size.xz;
 }
 
+// The tint of the painted layer of the nearest sample
+vec4 layer_color(vec2 uv) {
+	if (LayerTint <= 0.0) return vec4(0.0);
+	ivec3 index = get_index_coord(uv, FRAGMENT_PASS);
+	if (index.z < 0) return vec4(0.0);
+	uint control = floatBitsToUint(texelFetch(_control_maps, index, 0)).r;
+	vec4 color = LayerColors[int(control >> 27u & 0x1Fu)];
+	return vec4(color.rgb, color.a * LayerTint);
+}
+
 ////////////////////////
 // Fragment
 ////////////////////////
@@ -179,4 +193,7 @@ void fragment() {
 
 	ALBEDO = texture(MainTex, map_uv(v_vertex)).rgb;
 	ALPHA = clamp(max((c + c2 + c3 + c4) * Thickness, MapOverlay) * Opacity, 0.0, 1.0);
+	vec4 layer = layer_color(uv);
+	ALBEDO = mix(ALBEDO, layer.rgb, layer.a);
+	ALPHA = max(ALPHA, layer.a);
 }

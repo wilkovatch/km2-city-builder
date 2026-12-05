@@ -136,6 +136,10 @@ namespace IO.SavedCity {
         public float maxHeight;
         public int terrainSize;
         public string heightMap;
+        //the terrain layers painted by hand (one byte per heightmap sample, 255 for none), compressed like heightMap;
+        //omitted if nothing was painted
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string terrainLayers;
         public ObjectState cityProperties;
         public MeshInstance[] meshes;
         public Road[] roads;

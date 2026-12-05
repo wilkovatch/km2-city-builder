@@ -165,17 +165,47 @@ namespace Api {
 
         // Terrain
 
-        [ApiMethod("terrain.brush", "One step of the terrain brush at the position: mode raise, lower or level (to the height under the center, or to height)")]
-        public void TerrainBrush(string mode, Vector3 position, float range = 3, float intensity = 1, float? height = null) {
+        [ApiMethod("terrain.brush", "One step of the terrain brush at the position: mode raise, lower or level (to the height under the center, or to height), " +
+            "or paint (paints layer by hand, a layer name or index of terrain.info, or none to erase the painting; cores with a heightmap terrain)")]
+        public void TerrainBrush(string mode, Vector3 position, float range = 3, float intensity = 1, float? height = null, Newtonsoft.Json.Linq.JToken layer = null) {
             Operations.Terrain.BrushMode m;
             switch (mode) {
                 case "raise": m = Operations.Terrain.BrushMode.Raise; break;
                 case "lower": m = Operations.Terrain.BrushMode.Lower; break;
                 case "level": m = Operations.Terrain.BrushMode.Level; break;
-                default: throw ApiException.InvalidValue("mode must be raise, lower or level");
+                case "paint": m = Operations.Terrain.BrushMode.Paint; break;
+                default: throw ApiException.InvalidValue("mode must be raise, lower, level or paint");
             }
             if (height.HasValue && m != Operations.Terrain.BrushMode.Level) throw ApiException.InvalidParam("height is only for the level mode");
-            ApplyChange("terrain", () => Operations.Terrain.ApplyBrush(builder.helper, m, position, range, intensity, height));
+            if (layer != null && m != Operations.Terrain.BrushMode.Paint) throw ApiException.InvalidParam("layer is only for the paint mode");
+            var layerIndex = -1;
+            if (m == Operations.Terrain.BrushMode.Paint) {
+                RequirePaint();
+                if (layer == null) throw ApiException.InvalidParam("the paint mode needs a layer");
+                layerIndex = ParseLayer(layer);
+            }
+            ApplyChange("terrain", () => Operations.Terrain.ApplyBrush(builder.helper, m, position, range, intensity, height, layerIndex));
+        }
+
+        void RequirePaint() {
+            RequireCity();
+            if (!Operations.Terrain.CanPaint(builder.helper)) throw new ApiException("not_supported", "the core of the city has no heightmap terrain with layers");
+        }
+
+        //a layer of the core's terrain: its name or index, or none (-1, no painting)
+        int ParseLayer(Newtonsoft.Json.Linq.JToken token) {
+            var settings = CoreTerrainSettings.Get();
+            if (token.Type == Newtonsoft.Json.Linq.JTokenType.Null) return -1;
+            if (token.Type == Newtonsoft.Json.Linq.JTokenType.Integer) {
+                var index = token.Value<int>();
+                if (index < -1 || index >= settings.layers.Length) throw ApiException.InvalidValue("layer " + index + " is out of the layers (0-" + (settings.layers.Length - 1) + ", -1 for none)");
+                return index;
+            }
+            var name = token.Type == Newtonsoft.Json.Linq.JTokenType.String ? token.Value<string>() : null;
+            if (name == "none") return -1;
+            var res = settings.LayerIndex(name);
+            if (res < 0) throw ApiException.InvalidValue("unknown layer " + token + " (the layers: " + string.Join(", ", settings.LayerNames()) + ", or none)");
+            return res;
         }
 
         void CheckGridArea(int x, int z, int width, int depth) {
@@ -184,12 +214,14 @@ namespace Api {
             if (x < 0 || z < 0 || x + width > grid || z + depth > grid) throw ApiException.InvalidValue("the area is out of the grid (0-" + grid + ")");
         }
 
-        [ApiMethod("terrain.heights.get", "The heights (in meters) of an area of the heightmap grid (see terrain.info), row by row along z; encoding: base64 (little endian float32) or array (a list of rows)")]
-        public object GetTerrainHeights(int x, int z, int width, int depth, string encoding = "base64") {
+        [ApiMethod("terrain.heights.get", "The heights (in meters) of an area of the heightmap grid (see terrain.info), row by row along z; encoding: base64 (little endian float32) or array (a list of rows); " +
+            "layer: base (edited, saved and followed by the elements, what terrain.heights.set writes) or conformed (the base with the stamps of the elements, drawn and exported, see terrain.info conform)")]
+        public object GetTerrainHeights(int x, int z, int width, int depth, string encoding = "base64", string layer = "base") {
             RequireCity();
             if (encoding != "base64" && encoding != "array") throw ApiException.InvalidValue("encoding must be base64 or array");
+            if (layer != "base" && layer != "conformed") throw ApiException.InvalidValue("layer must be base or conformed");
             CheckGridArea(x, z, width, depth);
-            var heights = Operations.Terrain.GetHeights(builder.helper, x, z, width, depth);
+            var heights = Operations.Terrain.GetHeights(builder.helper, x, z, width, depth, layer == "conformed");
             object data;
             if (encoding == "base64") {
                 var bytes = new byte[width * depth * sizeof(float)];
@@ -204,7 +236,66 @@ namespace Api {
                 }
                 data = rows;
             }
-            return new { x, z, width, depth, encoding, heights = data };
+            return new { x, z, width, depth, encoding, layer, heights = data };
+        }
+
+        [ApiMethod("terrain.layers.get", "The painted layers (indices into the layers of terrain.info) and the holes of an area of the heightmap grid, row by row along z, as arrays of rows; " +
+            "empty if the core has no heightmap terrain. layer: visible (what is drawn and exported: the painting by hand with the paints of the elements over it) or painted (only the painting by hand, -1 where none, no holes)")]
+        public object GetTerrainLayers(int x, int z, int width, int depth, string layer = "visible") {
+            RequireCity();
+            if (layer != "visible" && layer != "painted") throw ApiException.InvalidValue("layer must be visible or painted");
+            CheckGridArea(x, z, width, depth);
+            if (layer == "painted") {
+                var painted = Operations.Terrain.GetPaintedLayers(builder.helper, x, z, width, depth);
+                var paintedRows = new List<int[]>();
+                for (int i = 0; i < depth; i++) {
+                    var row = new int[width];
+                    for (int j = 0; j < width; j++) row[j] = painted[i, j];
+                    paintedRows.Add(row);
+                }
+                return new { x, z, width, depth, layer, layers = paintedRows };
+            }
+            var control = GameEngine.Terrain.GetControl(builder.helper.terrainObj, x, z, width, depth);
+            var layers = new List<int[]>();
+            var holes = new List<bool[]>();
+            for (int i = 0; i < depth; i++) {
+                var layerRow = new int[width];
+                var holeRow = new bool[width];
+                for (int j = 0; j < width; j++) {
+                    layerRow[j] = GameEngine.Terrain.ControlLayer(control[i, j]);
+                    holeRow[j] = GameEngine.Terrain.ControlHole(control[i, j]);
+                }
+                layers.Add(layerRow);
+                holes.Add(holeRow);
+            }
+            return new { x, z, width, depth, layer, layers, holes };
+        }
+
+        [ApiMethod("terrain.layers.set", "Paints layers by hand on an area of the heightmap grid: layers is a list of rows along z of layer names or indices (see terrain.info), " +
+            "-1 or none erases the painting; the paints of the elements (roads, intersections, painted patches) stay over it")]
+        public void SetTerrainLayers(int x, int z, int width, int depth, Newtonsoft.Json.Linq.JToken layers) {
+            RequirePaint();
+            CheckGridArea(x, z, width, depth);
+            if (!(layers is Newtonsoft.Json.Linq.JArray rows) || rows.Count != depth) throw ApiException.InvalidValue("layers must be a list of " + depth + " rows");
+            var values = new int[depth, width];
+            for (int i = 0; i < depth; i++) {
+                if (!(rows[i] is Newtonsoft.Json.Linq.JArray row) || row.Count != width) throw ApiException.InvalidValue("row " + i + " must have " + width + " layers");
+                for (int j = 0; j < width; j++) values[i, j] = ParseLayer(row[j]);
+            }
+            ApplyChange("terrain.layers", () => Operations.Terrain.SetPaintedLayers(builder.helper, x, z, values));
+        }
+
+        [ApiMethod("terrain.conform.bake", "Copies the conformed terrain (the base with the stamps of the elements) into the base heights, as one terrain edit")]
+        public void BakeConformedTerrain() {
+            RequireCity();
+            if (!M.terrainConformer.Active) throw new ApiException("not_supported", "the core of the city doesn't conform the terrain to the elements");
+            ApplyChange("terrain.conform.bake", () => Operations.Terrain.BakeConformed(builder.helper));
+        }
+
+        [ApiMethod("terrain.conform.refresh", "Makes the stamps of all the elements on the terrain again (they normally follow the changes of the elements)")]
+        public void RefreshConformedTerrain() {
+            RequireCity();
+            M.terrainConformer.RefreshAll(M);
         }
 
         [ApiMethod("terrain.heights.set", "Sets the heights (in meters) of an area of the heightmap grid, as terrain.heights.get gives them; returns how many were out of the range of the terrain and clamped")]

@@ -34,6 +34,8 @@ public partial class ElementManager : Scriptable {
     GameObject activeDummyContainer = null;
     Dictionary<System.Type, GameObject> dummies = new Dictionary<System.Type, GameObject>();
     public CityBuilderMenuBar builder;
+    //the stamps of the elements on the heightmap terrain, for the cores whose terrain is the real ground
+    public readonly TerrainConformer terrainConformer = new TerrainConformer();
     //the parts of the roads split by the last action, finished at the next update (see RoadSplitter.FinishPart)
     readonly Dictionary<Road, RoadSplitter.Part> splitParts = new Dictionary<Road, RoadSplitter.Part>();
     readonly List<CustomElement> updatedCustomElements = new List<CustomElement>();
@@ -705,6 +707,7 @@ public partial class ElementManager : Scriptable {
         foreach (var element in interactiveCustomElements) element.UpdateObjects();
         lastInteractiveDependencyVisits = (interactivePatches.Count, interactiveBuildings.Count + interactivePolygons.Count, interactiveCustomElements.Count);
         lastRebuildCounts = (counts.roads, counts.intersections, customRebuilt);
+        terrainConformer.Update(this, true);
         builder?.NotifyUpdateCompleted();
         return true;
     }
@@ -762,7 +765,10 @@ public partial class ElementManager : Scriptable {
             }
             GetDummy<CityProperties>().SyncVisibility();
         }
-        if (!worldChanged) return;
+        if (!worldChanged) {
+            terrainConformer.Update(this, false); //a base edit that didn't change the elements (e.g. undone)
+            return;
+        }
         cityUpdateCount++;
         worldChanged = false;
         Cleanup();
@@ -805,6 +811,7 @@ public partial class ElementManager : Scriptable {
         objectsUpdated += GetDummy<CityProperties>().UpdateObjects();
         foreach (var element in customElements) objectsUpdated += element.UpdateObjects();
         Operations.PropertyContainers.ApplyVisibility();
+        terrainConformer.Update(this, true);
         lastRebuildCounts = (roadsRebuilt, intersectionsRebuilt, customElementsRebuilt);
         if (GameEngine.IsEditor()) GameEngine.Print(
             "rebuilt " + roadsRebuilt + " roads, "
@@ -961,6 +968,7 @@ public partial class ElementManager : Scriptable {
 
     public void EraseCity() {
         EndInteractiveRoadEdit();
+        terrainConformer.Reset();
         deferredRoadSurfacesChanged = false;
         History.UndoManager.Suppress(true);
         MaterialManager.ClearCache();

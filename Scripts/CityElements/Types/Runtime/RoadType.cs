@@ -11,6 +11,7 @@ namespace CityElements.Types.Runtime {
         public readonly Lua.LuaFunction postProcessFunction; //the post-process pass of the sections (null if the type has none)
         public readonly RC.Scripting.LuaScriptHost postProcessHost; //the host of that function
         public readonly ExtrasType extras; //null if the type has none
+        public readonly TerrainStampType terrainStamp; //null if the type doesn't stamp the terrain
 
         internal static (List<string> floatVars, List<string> vec2Vars, List<string> vec3Vars) GetVarLists(Types.RoadType type) {
             var floatVars = new List<string>() {
@@ -83,6 +84,7 @@ namespace CityElements.Types.Runtime {
             }
             SetIndices();
             extras = ExtrasType.Create(type.settings.extras, variableContainer, scriptHost);
+            terrainStamp = TerrainStampType.Create(type.settings.terrainStamp, variableContainer);
         }
 
         float GetLowpolyCurveMult(int i, List<Vector3> curvePoints) {

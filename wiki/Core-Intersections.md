@@ -67,6 +67,7 @@ A single sidewalk can override the three values (instance state `sidewalks`: ent
 | `roadStartCrosswalkTexture`, `roadEndCrosswalkTexture` | Names of road **getters** returning the road's own crosswalk texture for its start and end (optional). A crosswalk at the start of a road uses the start one, a crosswalk at its end the end one; if that value is empty (or the getter isn't set), the default is used. The result is the `crosswalkTexture` of the [crosswalk mesh](#crosswalks). |
 | `extraTerrainPieces` | Optional list (default empty), see below. |
 | `extras` | Optional geometries made by [Lua scripts](Core-Lua-Scripts) while their conditions are true, from the intersection and its roads (e.g. decals across it), see [Core Extras](Core-Extras). |
+| `terrainStamp` | Optional: how the intersections of this type flatten and paint the heightmap, in the cores whose heightmap is the real ground (see [Core Heightmap Terrain](Core-Heightmap-Terrain#stamps)). The roads through the intersection are stamped with it. |
 | `algorithm` | Optional: the name of a [generation algorithm](#generation-algorithms) of the core. Missing or `default`: the built-in one described on this page. |
 
 ## Junction files

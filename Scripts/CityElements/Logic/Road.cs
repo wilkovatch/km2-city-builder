@@ -36,6 +36,9 @@ public partial class Road : ParametricObjectContainer<CityElements.Types.RoadTyp
     public RoadSplitLine splitLine;
 
     public bool deleted = false;
+    //how the road shapes the heightmap terrain as last built (null: not at all), and a counter of its rebuilds
+    public CityElements.Types.Runtime.TerrainStampType.Values terrainStamp { get; private set; }
+    public int terrainStampVersion { get; private set; } //a property: the public fields are exported
     //replaced by custom elements: its geometry is hidden, can't be selected and is not exported, but it stays for the
     //elements connected to it (its intersections, the terrain points on its anchors)
     public bool ghost = false;
@@ -758,6 +761,9 @@ public partial class Road : ParametricObjectContainer<CityElements.Types.RoadTyp
     //the extras of the type (see ElementExtras), made after the mesh: their functions can read the lanes and the sections,
     //and the intersections with their roads (as they were last built: a change of an intersection rebuilds its roads)
     void RebuildExtras() {
+        //the terrain stamp too (see TerrainConformer), with the variables as the mesh was built
+        terrainStamp = ghost ? null : generator.curType?.terrainStamp?.Evaluate(generator.subGen.variableContainer);
+        terrainStampVersion++;
         generator.extras.Rebuild(generator.curType?.extras, generator.subGen.variableContainer, state, () => {
             var ctx = new Lua.LuaTable();
             ctx["typeName"] = state.Str("type", "");
