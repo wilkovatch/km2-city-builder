@@ -399,9 +399,9 @@ public class TerrainConformer {
         if (triangles.Count == 0) return stamp;
 
         //the local area: the footprint and its shoulder (and the anti-aliased edge of the paint), within the grid
-        var margin = values.margin / pixelSize; //in samples
+        var paintMargin = values.paintMargin / pixelSize; //in samples
         var paints = stamp.paintLayer != null;
-        var reach = Mathf.Max(values.margin + values.falloff, paints ? values.margin + pixelSize : 0);
+        var reach = Mathf.Max(values.margin + values.falloff, paints ? values.paintMargin + pixelSize : 0);
         int border = Mathf.CeilToInt(reach / pixelSize) + 1;
         int x0 = System.Math.Max(0, Mathf.FloorToInt(minX) - border), z0 = System.Math.Max(0, Mathf.FloorToInt(minZ) - border);
         int x1 = System.Math.Min(columns - 1, Mathf.CeilToInt(maxX) + border), z1 = System.Math.Min(rows - 1, Mathf.CeilToInt(maxZ) + border);
@@ -517,7 +517,7 @@ public class TerrainConformer {
                 }
                 float paintWeight = 0;
                 if (paints) {
-                    paintWeight = footprintDistance[cell] == 0 ? 1 : EdgeWeight(margin - footprintDistance[cell]);
+                    paintWeight = footprintDistance[cell] == 0 ? 1 : EdgeWeight(paintMargin - footprintDistance[cell]);
                     if (values.paintFalloff && weight < 1) paintWeight = Mathf.Max(paintWeight, weight);
                 }
                 if (weight <= 0 && paintWeight <= 0) continue;

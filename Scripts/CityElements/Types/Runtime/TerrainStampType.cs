@@ -6,7 +6,7 @@ namespace CityElements.Types.Runtime {
         //the values of an element, evaluated when it's rebuilt
         public class Values {
             public bool enabled;
-            public float depth, margin, falloff, maxRaise, maxLower;
+            public float depth, margin, paintMargin, falloff, maxRaise, maxLower;
             public bool linearFalloff;
             public int priority;
             public bool hole;
@@ -14,14 +14,14 @@ namespace CityElements.Types.Runtime {
             public bool paintFalloff;
 
             public bool SameAs(Values other) {
-                return other != null && enabled == other.enabled && depth == other.depth && margin == other.margin && falloff == other.falloff
+                return other != null && enabled == other.enabled && depth == other.depth && margin == other.margin && paintMargin == other.paintMargin && falloff == other.falloff
                     && maxRaise == other.maxRaise && maxLower == other.maxLower && linearFalloff == other.linearFalloff && priority == other.priority
                     && hole == other.hole && paintLayer == other.paintLayer && paintFalloff == other.paintFalloff;
             }
         }
 
         readonly RC.Booleans.Boolean enabled, hole, paintFalloff;
-        readonly RC.Numbers.Number depth, margin, falloff, maxRaise, maxLower, priority;
+        readonly RC.Numbers.Number depth, margin, paintMargin, falloff, maxRaise, maxLower, priority;
         readonly bool linearFalloff;
         readonly string paintLayer;
 
@@ -37,6 +37,7 @@ namespace CityElements.Types.Runtime {
             paintFalloff = Boolean(info.paintFalloff, false, vc);
             depth = Number(info.depth, 0, vc);
             margin = Number(info.margin, 0, vc);
+            paintMargin = info.paintMargin == null ? null : Number(info.paintMargin, 0, vc); //null: the margin
             falloff = Number(info.falloff, 0, vc);
             maxRaise = Number(info.maxRaise, float.PositiveInfinity, vc);
             maxLower = Number(info.maxLower, float.PositiveInfinity, vc);
@@ -82,10 +83,12 @@ namespace CityElements.Types.Runtime {
 
         //vars: the variables of the element, filled
         public Values Evaluate(RC.VariableContainer vars) {
+            var marginValue = System.Math.Max(0, Value(margin, vars));
             return new Values {
                 enabled = enabled.GetValue(vars),
                 depth = Value(depth, vars),
-                margin = System.Math.Max(0, Value(margin, vars)),
+                margin = marginValue,
+                paintMargin = paintMargin == null ? marginValue : System.Math.Max(0, Value(paintMargin, vars)),
                 falloff = System.Math.Max(0, Value(falloff, vars)),
                 maxRaise = System.Math.Max(0, Value(maxRaise, vars)),
                 maxLower = System.Math.Max(0, Value(maxLower, vars)),

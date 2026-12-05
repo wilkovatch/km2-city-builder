@@ -174,6 +174,7 @@ namespace CityElements.Types {
         public object priority; //between overlapping footprints the higher priority wins, default 0
         public object hole; //boolean: the footprint is a hole of the terrain, default false
         public string paintLayer; //a terrain layer of the core painted under the footprint, null for none
+        public object paintMargin; //meters around the footprint painted as the footprint itself, default the margin
         public object paintFalloff; //boolean: the shoulder is painted too, default false
     }
 
