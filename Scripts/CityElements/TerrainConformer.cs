@@ -24,14 +24,16 @@ public class TerrainConformer {
         public bool hole; //the footprint is a hole
         public string paintLayer; //painted under the footprint (and blended over the shoulder with paintFalloff), null for none
         public bool paintFalloff;
+        public float[] paintWeights; //the strength of the paint of each cell (anti-aliased edge), null without paintLayer
     }
 
-    //the samples a terrain patch paints
+    //the samples a terrain patch paints, with the strength of each (anti-aliased edge)
     class Paint {
         public int version;
         public int order; //the patches painted later win
         public Rect2I rect;
         public int[] cells = new int[0];
+        public float[] weights = new float[0];
         public string layer; //by name (see TerrainLayerSet)
     }
 
@@ -190,7 +192,11 @@ public class TerrainConformer {
         }
     }
 
-    //the samples inside the outline (even-odd rule)
+    //the strength of a paint at a signed distance (grid units, > 0 inside) from its edge: a ramp one sample wide centred on
+    //the edge, so the blend interpolated between the samples puts the edge where it is instead of on a staircase of samples
+    static float EdgeWeight(float signedDistance) => Mathf.Clamp(0.5f + signedDistance, 0, 1);
+
+    //the samples inside the outline (even-odd rule) and those within half a sample of it, weighted by EdgeWeight
     Paint BuildPaint(List<Vector3> perimeter, string layer) {
         var paint = new Paint { layer = layer };
         if (perimeter.Count < 3) return paint;
@@ -200,9 +206,11 @@ public class TerrainConformer {
             minX = Mathf.Min(minX, p.X); maxX = Mathf.Max(maxX, p.X);
             minZ = Mathf.Min(minZ, p.Y); maxZ = Mathf.Max(maxZ, p.Y);
         }
-        int x0 = System.Math.Max(0, Mathf.CeilToInt(minX)), x1 = System.Math.Min(columns - 1, Mathf.FloorToInt(maxX));
-        int z0 = System.Math.Max(0, Mathf.CeilToInt(minZ)), z1 = System.Math.Min(rows - 1, Mathf.FloorToInt(maxZ));
-        var cells = new List<int>();
+        int x0 = System.Math.Max(0, Mathf.CeilToInt(minX - 0.5f)), x1 = System.Math.Min(columns - 1, Mathf.FloorToInt(maxX + 0.5f));
+        int z0 = System.Math.Max(0, Mathf.CeilToInt(minZ - 0.5f)), z1 = System.Math.Min(rows - 1, Mathf.FloorToInt(maxZ + 0.5f));
+        if (x1 < x0 || z1 < z0) return paint;
+        int w = x1 - x0 + 1, h = z1 - z0 + 1;
+        var inside = new bool[w * h];
         var crossings = new List<float>();
         for (int z = z0; z <= z1; z++) {
             crossings.Clear();
@@ -215,12 +223,64 @@ public class TerrainConformer {
             crossings.Sort();
             for (int i = 0; i + 1 < crossings.Count; i += 2) {
                 int from = System.Math.Max(x0, Mathf.CeilToInt(crossings[i])), to = System.Math.Min(x1, Mathf.FloorToInt(crossings[i + 1]));
-                for (int x = from; x <= to; x++) cells.Add(z * columns + x);
+                for (int x = from; x <= to; x++) inside[(z - z0) * w + x - x0] = true;
             }
         }
+        //the distance to the outline of the samples near it (within 1 sample of an edge)
+        var distance = new float[w * h];
+        System.Array.Fill(distance, float.MaxValue);
+        for (int i = 0; i < polygon.Count; i++) {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            ForSamplesNear(a, b, 1, x0, z0, x1, z1, (x, z) => {
+                var index = (z - z0) * w + x - x0;
+                distance[index] = Mathf.Min(distance[index], SegmentDistance(new Vector2(x, z), a, b));
+            });
+        }
+        var cells = new List<int>();
+        var weights = new List<float>();
+        for (int i = 0; i < inside.Length; i++) {
+            var d = distance[i] == float.MaxValue ? 1 : distance[i];
+            var weight = EdgeWeight(inside[i] ? d : -d);
+            if (weight <= 0) continue;
+            cells.Add((i / w + z0) * columns + i % w + x0);
+            weights.Add(weight);
+        }
         paint.cells = cells.ToArray();
-        if (cells.Count > 0) paint.rect = new Rect2I(x0, z0, x1 - x0 + 1, z1 - z0 + 1);
+        paint.weights = weights.ToArray();
+        if (cells.Count > 0) paint.rect = new Rect2I(x0, z0, w, h);
         return paint;
+    }
+
+    //the distance of a point from a segment
+    static float SegmentDistance(Vector2 p, Vector2 a, Vector2 b) {
+        var ab = b - a;
+        var length2 = ab.LengthSquared();
+        var t = length2 > 0 ? Mathf.Clamp((p - a).Dot(ab) / length2, 0, 1) : 0;
+        return p.DistanceTo(a + ab * t);
+    }
+
+    //the grid samples (within x0-x1, z0-z1) that can be within range of a segment: row by row, the part of the segment
+    //in the rows around it, so a long diagonal edge doesn't visit its whole bounding box
+    static void ForSamplesNear(Vector2 a, Vector2 b, float range, int x0, int z0, int x1, int z1, System.Action<int, int> action) {
+        int fromZ = System.Math.Max(z0, Mathf.CeilToInt(Mathf.Min(a.Y, b.Y) - range));
+        int toZ = System.Math.Min(z1, Mathf.FloorToInt(Mathf.Max(a.Y, b.Y) + range));
+        for (int z = fromZ; z <= toZ; z++) {
+            //the x extent of the segment between the rows z - range and z + range
+            float lo = z - range, hi = z + range;
+            float sx0, sx1;
+            if (Mathf.Abs(b.Y - a.Y) < 1e-6f) {
+                sx0 = Mathf.Min(a.X, b.X); sx1 = Mathf.Max(a.X, b.X);
+            } else {
+                var t0 = Mathf.Clamp((lo - a.Y) / (b.Y - a.Y), 0, 1);
+                var t1 = Mathf.Clamp((hi - a.Y) / (b.Y - a.Y), 0, 1);
+                var xa = a.X + (b.X - a.X) * t0;
+                var xb = a.X + (b.X - a.X) * t1;
+                sx0 = Mathf.Min(xa, xb); sx1 = Mathf.Max(xa, xb);
+            }
+            int fromX = System.Math.Max(x0, Mathf.CeilToInt(sx0 - range)), toX = System.Math.Min(x1, Mathf.FloorToInt(sx1 + range));
+            for (int x = fromX; x <= toX; x++) action(x, z);
+        }
     }
 
     //the tint of the layers in the editor: none for the default layer
@@ -338,8 +398,10 @@ public class TerrainConformer {
         }
         if (triangles.Count == 0) return stamp;
 
-        //the local area: the footprint and its shoulder, within the grid
-        var reach = values.margin + values.falloff;
+        //the local area: the footprint and its shoulder (and the anti-aliased edge of the paint), within the grid
+        var margin = values.margin / pixelSize; //in samples
+        var paints = stamp.paintLayer != null;
+        var reach = Mathf.Max(values.margin + values.falloff, paints ? values.margin + pixelSize : 0);
         int border = Mathf.CeilToInt(reach / pixelSize) + 1;
         int x0 = System.Math.Max(0, Mathf.FloorToInt(minX) - border), z0 = System.Math.Max(0, Mathf.FloorToInt(minZ) - border);
         int x1 = System.Math.Min(columns - 1, Mathf.CeilToInt(maxX) + border), z1 = System.Math.Min(rows - 1, Mathf.CeilToInt(maxZ) + border);
@@ -371,7 +433,8 @@ public class TerrainConformer {
             }
         }
 
-        //the nearest footprint sample of every sample (propagated in two passes), for the margin and the shoulder
+        //the nearest footprint sample of every sample (propagated in two passes): its surface is the target of the
+        //margin and the shoulder
         var nearest = new int[w * h];
         for (int i = 0; i < nearest.Length; i++) nearest[i] = float.IsPositiveInfinity(surface[i]) ? -1 : i;
         if (reach > 0) {
@@ -402,9 +465,26 @@ public class TerrainConformer {
             }
         }
 
+        //the exact distance (in samples) from the footprint of the samples outside it, for the weights of the shoulder and
+        //the anti-aliased edge of the paint (EdgeWeight): the distance between samples would give them a staircase edge
+        var footprintDistance = new float[w * h];
+        for (int i = 0; i < footprintDistance.Length; i++) footprintDistance[i] = float.IsPositiveInfinity(surface[i]) ? float.MaxValue : 0;
+        if (reach > 0) {
+            var range = reach / pixelSize + 1;
+            foreach (var t in triangles) {
+                foreach (var (a, b) in new[] { (t.a, t.b), (t.b, t.c), (t.c, t.a) }) {
+                    ForSamplesNear(a, b, range, x0, z0, x1, z1, (x, z) => {
+                        var index = (z - z0) * w + (x - x0);
+                        if (footprintDistance[index] > 0) footprintDistance[index] = Mathf.Min(footprintDistance[index], SegmentDistance(new Vector2(x, z), a, b));
+                    });
+                }
+            }
+        }
+
         var cells = new List<int>();
         var targets = new List<float>();
         var weights = new List<float>();
+        var paintWeights = new List<float>();
         int rx0 = int.MaxValue, rz0 = int.MaxValue, rx1 = int.MinValue, rz1 = int.MinValue;
         for (int z = 0; z < h; z++) {
             for (int x = 0; x < w; x++) {
@@ -414,17 +494,23 @@ public class TerrainConformer {
                 float weight = 1;
                 if (site != cell) {
                     int dx = x - site % w, dz = z - site / w;
-                    var distance = Mathf.Sqrt(dx * dx + dz * dz) * pixelSize;
+                    var exact = footprintDistance[cell];
+                    var distance = (exact < float.MaxValue ? exact : Mathf.Sqrt(dx * dx + dz * dz)) * pixelSize;
                     if (distance > values.margin) {
-                        if (values.falloff <= 0) continue;
-                        var t = (distance - values.margin) / values.falloff;
-                        if (t >= 1) continue;
-                        weight = values.linearFalloff ? 1 - t : 1 - t * t * (3 - 2 * t);
+                        var t = values.falloff > 0 ? (distance - values.margin) / values.falloff : 1;
+                        weight = t >= 1 ? 0 : values.linearFalloff ? 1 - t : 1 - t * t * (3 - 2 * t);
                     }
                 }
+                float paintWeight = 0;
+                if (paints) {
+                    paintWeight = footprintDistance[cell] == 0 ? 1 : EdgeWeight(margin - footprintDistance[cell]);
+                    if (values.paintFalloff && weight < 1) paintWeight = Mathf.Max(paintWeight, weight);
+                }
+                if (weight <= 0 && paintWeight <= 0) continue;
                 cells.Add((z + z0) * columns + x + x0);
                 targets.Add(surface[site] - values.depth);
                 weights.Add(weight);
+                paintWeights.Add(paintWeight);
                 rx0 = System.Math.Min(rx0, x + x0); rx1 = System.Math.Max(rx1, x + x0);
                 rz0 = System.Math.Min(rz0, z + z0); rz1 = System.Math.Max(rz1, z + z0);
             }
@@ -433,6 +519,7 @@ public class TerrainConformer {
         stamp.cells = cells.ToArray();
         stamp.targets = targets.ToArray();
         stamp.weights = weights.ToArray();
+        if (paints) stamp.paintWeights = paintWeights.ToArray();
         stamp.rect = new Rect2I(rx0, rz0, rx1 - rx0 + 1, rz1 - rz0 + 1);
         return stamp;
     }
@@ -456,6 +543,7 @@ public class TerrainConformer {
                 var index = z * w + x;
                 var target = stamp.targets[i];
                 var weight = stamp.weights[i];
+                if (weight <= 0) continue; //only the edge of its paint
                 var current = best[index];
                 if (current != null) {
                     var footprint = weight >= 1;
@@ -494,10 +582,10 @@ public class TerrainConformer {
     }
 
     //the layers of each sample, in order: the default layer, the auto-paint rules (on the conformed terrain), the painting
-    //by hand, the paint patches in their order, the stamps of the elements (as for the heights; the shoulders blend)
+    //by hand, the paint patches in their order, the stamps of the elements (the strongest paint of each sample); the edges
+    //of the patches and stamps are anti-aliased (EdgeWeight)
     void RecomputeLayers(Rect2I area) {
         int w = area.Size.X, h = area.Size.Y;
-        var (best, _, bestWeight) = SelectStamps(area);
         var painted = GameEngine.Terrain.GetPainted(terrain, area.Position.X, area.Position.Y, w, h);
         var samples = new TerrainLayerSet.Sample[w * h];
         var defaultSample = TerrainLayerSet.Sample.Solid(layerSet.defaultLayer);
@@ -546,9 +634,26 @@ public class TerrainConformer {
         foreach (var paint in orderedPaints) {
             var id = LayerId(paint.layer);
             if (id < 0) continue;
-            foreach (var cell in paint.cells) {
-                int x = cell % columns - area.Position.X, z = cell / columns - area.Position.Y;
-                if (x >= 0 && z >= 0 && x < w && z < h) samples[z * w + x] = TerrainLayerSet.Sample.Solid(id);
+            for (int i = 0; i < paint.cells.Length; i++) {
+                int x = paint.cells[i] % columns - area.Position.X, z = paint.cells[i] / columns - area.Position.Y;
+                if (x >= 0 && z >= 0 && x < w && z < h) samples[z * w + x] = samples[z * w + x].Mix(id, paint.weights[i]);
+            }
+        }
+        //the paint of the stamps: of each sample the strongest (between full ones the higher priority)
+        var paintStamp = new Stamp[w * h];
+        var paintWeight = new float[w * h];
+        foreach (var stamp in stamps.Values) {
+            if (stamp.paintWeights == null || !stamp.rect.Intersects(area)) continue;
+            for (int i = 0; i < stamp.cells.Length; i++) {
+                var weight = stamp.paintWeights[i];
+                if (weight <= 0) continue;
+                int x = stamp.cells[i] % columns - area.Position.X, z = stamp.cells[i] / columns - area.Position.Y;
+                if (x < 0 || z < 0 || x >= w || z >= h) continue;
+                var index = z * w + x;
+                var current = paintStamp[index];
+                if (current != null && (weight != paintWeight[index] ? weight < paintWeight[index] : stamp.priority <= current.priority)) continue;
+                paintStamp[index] = stamp;
+                paintWeight[index] = weight;
             }
         }
         var holes = new bool[w * h];
@@ -565,13 +670,10 @@ public class TerrainConformer {
         for (int z = 0; z < h; z++) {
             for (int x = 0; x < w; x++) {
                 var index = z * w + x;
-                var stamp = best[index];
-                if (stamp != null && stamp.paintLayer != null) {
+                var stamp = paintStamp[index];
+                if (stamp != null) {
                     var id = LayerId(stamp.paintLayer);
-                    if (id >= 0) {
-                        if (bestWeight[index] >= 1) samples[index] = TerrainLayerSet.Sample.Solid(id);
-                        else if (stamp.paintFalloff) samples[index] = samples[index].Mix(id, bestWeight[index]);
-                    }
+                    if (id >= 0) samples[index] = samples[index].Mix(id, paintWeight[index]);
                 }
                 var sample = samples[index];
                 var baseIndex = layerSet.IndexOf(sample.baseLayer);

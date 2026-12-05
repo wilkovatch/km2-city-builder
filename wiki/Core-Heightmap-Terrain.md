@@ -71,8 +71,10 @@ A sample shows, from the bottom up:
 1. the default layer;
 2. the auto-paint rules, in order;
 3. the painting by hand (where it has a layer; its blends go over what is under it);
-4. the terrain patches painting a layer, in the order of the city (solid);
-5. the stamps of the elements: their footprint solid, their shoulder blended with what is under it when `paintFalloff` is set.
+4. the terrain patches painting a layer, in the order of the city (solid inside);
+5. the stamps of the elements: their footprint and margin solid, their shoulder blended with what is under it when `paintFalloff` is set.
+
+The edges of the patches and of the stamps' paint are anti-aliased: the samples within half a sample of the edge get the layer blended by their exact distance from it (a ramp one sample wide, centred on the edge). The blend drawn between the samples then puts the edge where the outline is, instead of on a staircase of samples. The shoulders of the stamps use the exact distance from the footprint too, so their slopes (and the auto-paint rules that follow the slope) don't step along the grid either.
 
 Painting under a road changes nothing until the road is moved away. The painting turns with the city (*Rotate city*).
 
@@ -123,7 +125,7 @@ Each value is an expression over the variables of the element (its parameters an
 | `paintLayer` | none | The layer painted under the footprint (and the margin). |
 | `paintFalloff` | `false` | Boolean expression: the layer is painted over the shoulder too. |
 
-The footprint is made from the element's own mesh: the triangles facing up (normal y at least 0.5) are drawn on the heightmap grid, and the target height of each sample is the lowest such surface over it, minus `depth`. A road with raised sidewalks is stamped at the road surface, not at the top of the sidewalks. The roads through an intersection are part of its mesh, so they are stamped with it. Types without a `terrainStamp` (and cores without terrain settings) don't change the terrain.
+The footprint is made from the element's own mesh: the triangles facing up (normal y at least 0.5) are drawn on the heightmap grid, and the target height of each sample is the lowest such surface over it, minus `depth`. The margin and the shoulder are measured from the outline of these triangles (the exact distance, not the distance between samples), and take the target height of the nearest footprint sample. A road with raised sidewalks is stamped at the road surface, not at the top of the sidewalks. The roads through an intersection are part of its mesh, so they are stamped with it. Types without a `terrainStamp` (and cores without terrain settings) don't change the terrain.
 
 ## The terrain panel
 
