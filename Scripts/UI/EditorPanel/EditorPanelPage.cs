@@ -270,6 +270,13 @@ public class EditorPanelPage {
         return element;
     }
 
+    //a row of icon buttons of which one is selected (icons: texture paths)
+    public EditorPanelElements.IconToggleRow AddIconToggleRow(string title, List<string> icons, List<string> tooltips, System.Action<int> action, float widthFactor = 1.0f, string tag = null) {
+        var element = new EditorPanelElements.IconToggleRow(icons, tooltips, value => Recorded(title, () => BaseExtraAction(value, action)), panel, GetPosition(curRow), widthFactor, tag);
+        AddElement(element, curRow);
+        return element;
+    }
+
     public EditorPanelElements.Checkbox AddCheckbox(string title, bool defaultValue, System.Action<bool> action,float widthFactor = 1.0f, string tooltip = null, string tag = null) {
         var element = new EditorPanelElements.Checkbox(title, defaultValue, value => Recorded(title, () => BaseExtraAction(value, action)), panel, GetPosition(curRow), widthFactor, tooltip, tag);
         AddElement(element, curRow);

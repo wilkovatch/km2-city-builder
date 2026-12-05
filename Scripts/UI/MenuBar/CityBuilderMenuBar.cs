@@ -2252,7 +2252,7 @@ public partial class CityBuilderMenuBar : Control {
     }
 
     //Godot keeps buttons focused after clicking them, so only text fields should block the shortcuts
-    bool TextInputFocused() {
+    public bool TextInputFocused() {
         var focused = GetViewport().GuiGetFocusOwner();
         return focused is LineEdit || focused is TextEdit;
     }

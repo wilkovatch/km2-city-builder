@@ -409,6 +409,7 @@ public class ObjectState: ICloneable, IEquatable<ObjectState>, IComparable, IObj
                     res.SetStr(p.fullName(), p.defaultValueInArray as string ?? ScriptCatalog.DefaultPreset(p.presetCategory));
                     break;
                 case "string":
+                case "terrainLayer":
                 case "file":
                 case "folder":
                     if (p.defaultValueInArray != null) {

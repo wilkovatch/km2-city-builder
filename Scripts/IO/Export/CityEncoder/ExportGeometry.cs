@@ -23,6 +23,7 @@ namespace CityEncoder {
 
         public readonly List<IO.ExportedCity.Material> materials = new List<IO.ExportedCity.Material>();
         public readonly List<IO.ExportedCity.DictMesh> meshes = new List<IO.ExportedCity.DictMesh>();
+        public TerrainLayerSet terrainLayers; //the layers of the city, for the names of the layers the terrain patches paint
 
         public ExportGeometry(System.Func<object, int> idOf) {
             this.idOf = idOf;
@@ -381,10 +382,9 @@ namespace CityEncoder {
 
             //the patches painting the heightmap terrain (only in the cores with one)
             var mode = patch.TerrainMode();
-            if (mode != "mesh" && patch.terrainPaintLayer >= 0) {
+            if (mode != "mesh" && patch.terrainPaintLayer != null) {
                 elem.terrainMode = mode;
-                var layers = CoreTerrainSettings.Get()?.layers;
-                if (layers != null && patch.terrainPaintLayer < layers.Length) elem.paintLayer = layers[patch.terrainPaintLayer].name;
+                elem.paintLayer = terrainLayers?.ById(terrainLayers.IdOf(patch.terrainPaintLayer))?.name ?? patch.terrainPaintLayer;
             }
 
             elem.id = id;

@@ -21,8 +21,9 @@ public partial class TerrainPatch : Scriptable, IGroundable, IObjectWithState {
     RC.VariableContainer variableContainer;
 
     public ObjectState state;
-    //the layer of the heightmap the patch paints (see TerrainConformer), -1 for none, and a counter of its rebuilds
-    public int terrainPaintLayer { get; private set; } = -1; //properties: the public fields are exported
+    //the layer of the heightmap the patch paints (a name of the city's TerrainLayerSet, see TerrainConformer), null for
+    //none, and a counter of its rebuilds
+    public string terrainPaintLayer { get; private set; } //properties: the public fields are exported
     public int terrainPaintVersion { get; private set; }
     List<Vector3> oldPerimeterPoints = new List<Vector3>();
     List<Vector3> oldInternalPoints = new List<Vector3>();
@@ -191,7 +192,7 @@ public partial class TerrainPatch : Scriptable, IGroundable, IObjectWithState {
     void UpdateMesh() {
         if (deleted) return;
         terrainPaintVersion++;
-        terrainPaintLayer = -1;
+        terrainPaintLayer = null;
         if (perimeterPoints.Count <= 2) {
             generator.Clear();
         } else {
@@ -208,7 +209,7 @@ public partial class TerrainPatch : Scriptable, IGroundable, IObjectWithState {
             if (mode != "mesh") terrainPaintLayer = PaintLayer();
         }
         //a patch that only paints the heightmap isn't drawn (its outline still shows it, and it can still be picked)
-        if (generator.mr != null) generator.mr.Visible = !(TerrainMode() == "paint" && terrainPaintLayer >= 0);
+        if (generator.mr != null) generator.mr.Visible = !(TerrainMode() == "paint" && terrainPaintLayer != null);
     }
 
     //"mesh", "paint" or "both" (see TerrainPatchSettings.terrainMode); always "mesh" if the core has no heightmap terrain
@@ -219,18 +220,18 @@ public partial class TerrainPatch : Scriptable, IGroundable, IObjectWithState {
         return terrain != null && terrain.conform ? mode : "mesh";
     }
 
-    //the index of the layer painted, -1 if not a layer of the core
-    int PaintLayer() {
-        var terrain = CoreTerrainSettings.Get();
+    //the name of the layer painted (from the setting, or a terrainLayer parameter; "#n" for the n-th layer of the city from an
+    //enum parameter, or a terrainLayer parameter not set yet), null for none
+    string PaintLayer() {
         var setting = curType?.typeData.settings?.paintLayer;
-        if (terrain == null || setting == null) return -1;
+        if (CoreTerrainSettings.Get() == null || setting == null) return null;
         var parameters = curType.typeData.parameters?.parameters;
         var isParameter = parameters != null && System.Array.Exists(parameters, p => p.name == setting);
-        if (!isParameter) return terrain.LayerIndex(setting);
+        if (!isParameter) return setting;
         var name = state.Str(setting, null);
-        if (name != null) return terrain.LayerIndex(name);
+        if (name != null) return name == "" ? null : name;
         var index = state.Int(setting, 0);
-        return index >= 0 && index < terrain.layers.Length ? index : -1;
+        return index >= 0 ? "#" + index : null;
     }
 
     //the meshes of the geometry script of the type, made from the surface (see the Core Terrain Patches page of the wiki)

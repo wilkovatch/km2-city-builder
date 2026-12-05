@@ -79,6 +79,15 @@ public static class ControlsHelpDialog {
         Row(editing, KeyLabel(Key.Ctrl), "HELP_CONTROLS_NUMERIC_FINE");
         Row(editing, KeyLabel(Key.Shift), "HELP_CONTROLS_NUMERIC_SNAP");
 
+        var terrain = AddTab(tabs, "HELP_CONTROLS_TERRAIN");
+        var select = Binding(KeyCommand.Select);
+        Row(terrain, Alternatives(SM.Get("HELP_CONTROLS_CLICK").Replace("$INPUT", select), Drag(select)), "HELP_CONTROLS_TERRAIN_BRUSH");
+        Row(terrain, Chord(shift, select), "HELP_CONTROLS_TERRAIN_INVERT");
+        Row(terrain, Chord(ctrl, select), "HELP_CONTROLS_TERRAIN_PICK");
+        Row(terrain, Drag(select), "HELP_CONTROLS_TERRAIN_RAMP");
+        Row(terrain, Alternatives(Binding(KeyCommand.BrushSmaller), Binding(KeyCommand.BrushBigger)), "HELP_CONTROLS_TERRAIN_SIZE");
+        Row(terrain, Binding(KeyCommand.BrushTool1) + " - " + Binding(KeyCommand.BrushTool7), "HELP_CONTROLS_TERRAIN_TOOLS");
+
         var shortcuts = AddTab(tabs, "HELP_CONTROLS_SHORTCUTS");
         Row(shortcuts, Binding(KeyCommand.SaveCity), "SAVE_CITY");
         Row(shortcuts, Binding(KeyCommand.Undo), "UNDO");

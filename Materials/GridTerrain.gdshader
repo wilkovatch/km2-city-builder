@@ -159,13 +159,15 @@ float grid_level(vec2 coord) {
 	return 1.0 - min(min(d.x, d.y), 1.0);
 }
 
-// The tint of the painted layer of the nearest sample
+// The tint of the painted layers of the nearest sample (the base and the overlay by the blend)
 vec4 layer_color(vec2 uv) {
 	if (LayerTint <= 0.0) return vec4(0.0);
 	ivec3 index = get_index_coord(uv, FRAGMENT_PASS);
 	if (index.z < 0) return vec4(0.0);
 	uint control = floatBitsToUint(texelFetch(_control_maps, index, 0)).r;
-	vec4 color = LayerColors[int(control >> 27u & 0x1Fu)];
+	vec4 base_color = LayerColors[int(control >> 27u & 0x1Fu)];
+	vec4 overlay_color = LayerColors[int(control >> 22u & 0x1Fu)];
+	vec4 color = mix(base_color, overlay_color, float(control >> 14u & 0xFFu) / 255.0);
 	return vec4(color.rgb, color.a * LayerTint);
 }
 

@@ -22,7 +22,7 @@ public class TerrainConformer {
         public float maxRaise, maxLower;
         public int priority;
         public bool hole; //the footprint is a hole
-        public int paintLayer = -1; //painted under the footprint (and the shoulder with paintFalloff), -1 for none
+        public string paintLayer; //painted under the footprint (and blended over the shoulder with paintFalloff), null for none
         public bool paintFalloff;
     }
 
@@ -32,12 +32,14 @@ public class TerrainConformer {
         public int order; //the patches painted later win
         public Rect2I rect;
         public int[] cells = new int[0];
-        public int layer;
+        public string layer; //by name (see TerrainLayerSet)
     }
 
     readonly Dictionary<object, Stamp> stamps = new Dictionary<object, Stamp>();
     readonly Dictionary<TerrainPatch, Paint> paints = new Dictionary<TerrainPatch, Paint>();
     CoreTerrainSettings settings;
+    TerrainLayerSet layerSet;
+    int layerRevision = -1;
     readonly List<Rect2I> dirty = new List<Rect2I>();
     Node3D terrain;
     int columns, rows;
@@ -52,6 +54,7 @@ public class TerrainConformer {
         dirty.Clear();
         terrain = null;
         texturesKey = null;
+        layerRevision = -1;
     }
 
     //called by ElementManager after the elements were rebuilt; elementsChanged: false if only the base may have changed
@@ -59,7 +62,8 @@ public class TerrainConformer {
         var terrainObj = manager.builder?.helper?.terrainObj;
         if (terrainObj == null || !GodotObject.IsInstanceValid(terrainObj)) return;
         settings = CoreTerrainSettings.Get();
-        var active = settings != null && settings.conform;
+        layerSet = manager.TerrainLayers;
+        var active = settings != null && settings.conform && layerSet != null;
         if (!active) {
             if (Active) {
                 GameEngine.Terrain.SetConformEnabled(terrainObj, false);
@@ -77,12 +81,17 @@ public class TerrainConformer {
         }
         Active = true;
         GameEngine.Terrain.SetConformEnabled(terrainObj, true);
-        GameEngine.Terrain.SetLayerColors(terrainObj, LayerColors(settings), 1);
-        UpdateTextures(terrainObj);
         columns = GameEngine.Terrain.GetHeightmapResolution(terrainObj);
         rows = columns;
         pixelSize = GameEngine.Terrain.GetPixelSize(terrainObj);
         origin = -GameEngine.Terrain.GetSize(terrainObj) * 0.5f;
+        if (layerSet.Revision != layerRevision) {
+            //the layers of the city changed: all painted again
+            layerRevision = layerSet.Revision;
+            GameEngine.Terrain.SetLayerColors(terrainObj, LayerColors(layerSet), 1);
+            UpdateTextures(terrainObj);
+            if (columns >= 2) dirty.Add(new Rect2I(0, 0, columns, rows));
+        }
         if (columns < 2) return;
 
         var edits = GameEngine.Terrain.TakeBaseEdits(terrainObj, out var replaced);
@@ -90,11 +99,23 @@ public class TerrainConformer {
         else dirty.AddRange(edits);
         if (elementsChanged) UpdateStamps(manager);
         if (dirty.Count == 0) return;
+        //the heights first: the auto-paint rules read the slopes of the conformed terrain, one sample around the area too
+        var tiles = new List<Rect2I>();
         foreach (var rect in MergeRects(dirty)) {
             for (int z = rect.Position.Y; z < rect.End.Y; z += TileSize) {
                 for (int x = rect.Position.X; x < rect.End.X; x += TileSize) {
-                    var tile = new Rect2I(x, z, System.Math.Min(TileSize, rect.End.X - x), System.Math.Min(TileSize, rect.End.Y - z));
-                    Recompute(tile);
+                    tiles.Add(new Rect2I(x, z, System.Math.Min(TileSize, rect.End.X - x), System.Math.Min(TileSize, rect.End.Y - z)));
+                }
+            }
+        }
+        foreach (var tile in tiles) RecomputeHeights(tile);
+        var grid = new Rect2I(0, 0, columns, rows);
+        var layerRects = new List<Rect2I>();
+        foreach (var tile in tiles) layerRects.Add(layerSet.autoPaint.Count > 0 ? tile.Grow(1).Intersection(grid) : tile);
+        foreach (var rect in layerSet.autoPaint.Count > 0 ? MergeRects(layerRects) : layerRects) {
+            for (int z = rect.Position.Y; z < rect.End.Y; z += TileSize) {
+                for (int x = rect.Position.X; x < rect.End.X; x += TileSize) {
+                    RecomputeLayers(new Rect2I(x, z, System.Math.Min(TileSize, rect.End.X - x), System.Math.Min(TileSize, rect.End.Y - z)));
                 }
             }
         }
@@ -142,7 +163,7 @@ public class TerrainConformer {
         var seen = new HashSet<TerrainPatch>();
         for (int i = 0; i < manager.patches.Count; i++) {
             var patch = manager.patches[i];
-            if (patch == null || patch.IsDeleted() || patch.terrainPaintLayer < 0) continue;
+            if (patch == null || patch.IsDeleted() || patch.terrainPaintLayer == null) continue;
             seen.Add(patch);
             paints.TryGetValue(patch, out var paint);
             if (paint != null && paint.version == patch.terrainPaintVersion) {
@@ -170,7 +191,7 @@ public class TerrainConformer {
     }
 
     //the samples inside the outline (even-odd rule)
-    Paint BuildPaint(List<Vector3> perimeter, int layer) {
+    Paint BuildPaint(List<Vector3> perimeter, string layer) {
         var paint = new Paint { layer = layer };
         if (perimeter.Count < 3) return paint;
         var polygon = perimeter.ConvertAll(ToGrid);
@@ -208,27 +229,24 @@ public class TerrainConformer {
     object texturesKey;
 
     void UpdateTextures(Node3D terrainObj) {
-        var key = (terrainObj, settings, PreferencesManager.workingDirectory);
+        var key = (terrainObj, layerSet.Revision, settings.Textured, PreferencesManager.workingDirectory);
         if (key.Equals(texturesKey)) return;
         texturesKey = key;
-        if (!settings.Textured) {
+        if (!settings.Textured || layerSet.layers.Count == 0) {
             GameEngine.Terrain.SetTextureLayers(terrainObj, null);
             return;
         }
-        var res = new GameEngine.Terrain.TextureLayer[settings.layers.Length];
+        var res = new GameEngine.Terrain.TextureLayer[layerSet.layers.Count];
         for (int i = 0; i < res.Length; i++) {
-            var layer = settings.layers[i];
-            var c = layer.color;
+            var layer = layerSet.layers[i];
             res[i] = new GameEngine.Terrain.TextureLayer {
-                Color = c != null && c.Length >= 3 ? new Color(c[0] / 255f, c[1] / 255f, c[2] / 255f) : new Color(1, 0, 1),
+                Color = layerSet.ColorOf(layer),
                 Size = layer.textureSize
             };
             if (string.IsNullOrEmpty(layer.texture)) continue;
             try {
-                var path = PathHelper.FindInFolders(layer.texture);
-                //a city made before the core had the texture: the one of the core's templates
-                if (path == null || !System.IO.File.Exists(path)) path = PathHelper.FilesPath() + "templates/_common/" + layer.texture;
-                if (System.IO.File.Exists(path)) res[i].Albedo = GameEngine.Texture.GetSampleableImage(TextureImporter.LoadTexture(path));
+                var path = Operations.TerrainLayers.FindTexture(layer.texture);
+                if (path != null) res[i].Albedo = GameEngine.Texture.GetSampleableImage(TextureImporter.LoadTexture(path));
                 else GameEngine.LogWarning("The texture " + layer.texture + " of the terrain layer " + layer.name + " was not found, its colour is used.");
             } catch (System.Exception e) {
                 GameEngine.LogWarning("Could not load the texture " + layer.texture + " of the terrain layer " + layer.name + ": " + e.Message);
@@ -237,12 +255,12 @@ public class TerrainConformer {
         GameEngine.Terrain.SetTextureLayers(terrainObj, res);
     }
 
-    static Color[] LayerColors(CoreTerrainSettings settings) {
-        var res = new Color[settings.layers.Length];
-        var defaultLayer = settings.DefaultLayerIndex();
+    static Color[] LayerColors(TerrainLayerSet set) {
+        var res = new Color[set.layers.Count];
         for (int i = 0; i < res.Length; i++) {
-            var c = settings.layers[i].color;
-            res[i] = c != null && c.Length >= 3 ? new Color(c[0] / 255f, c[1] / 255f, c[2] / 255f, i == defaultLayer ? 0 : 0.75f) : new Color(1, 0, 1, 0.75f);
+            var layer = set.layers[i];
+            var c = set.ColorOf(layer);
+            res[i] = new Color(c.R, c.G, c.B, layer.id == set.defaultLayer ? 0 : 0.75f);
         }
         return res;
     }
@@ -292,7 +310,7 @@ public class TerrainConformer {
     Stamp Build(List<Node3D> objects, StampValues values) {
         var stamp = new Stamp {
             maxRaise = values.maxRaise, maxLower = values.maxLower, priority = values.priority, hole = values.hole,
-            paintLayer = settings.LayerIndex(values.paintLayer), paintFalloff = values.paintFalloff
+            paintLayer = values.paintLayer, paintFalloff = values.paintFalloff
         };
         //the up-facing triangles of the meshes, in grid coordinates (x, row) with their height
         var triangles = new List<(Vector2 a, Vector2 b, Vector2 c, float ya, float yb, float yc)>();
@@ -423,11 +441,10 @@ public class TerrainConformer {
 
     // Recomputing an area
 
-    //the base with the stamps over it: footprints win over shoulders, then the higher priority, then the lower target;
-    //between shoulders the nearer footprint (the higher weight)
-    void Recompute(Rect2I area) {
+    //the stamp of each sample of the area (null for none) with its target and weight: footprints win over shoulders, then
+    //the higher priority, then the lower target; between shoulders the nearer footprint (the higher weight)
+    (Stamp[] best, float[] targets, float[] weights) SelectStamps(Rect2I area) {
         int w = area.Size.X, h = area.Size.Y;
-        var heights = GameEngine.Terrain.GetHeights(terrain, area.Position.X, area.Position.Y, w, h);
         var best = new Stamp[w * h];
         var bestTarget = new float[w * h];
         var bestWeight = new float[w * h];
@@ -454,45 +471,14 @@ public class TerrainConformer {
                 bestWeight[index] = weight;
             }
         }
-        //the layers: the ones painted by hand (the default one elsewhere), the patches in their order, then the elements as
-        //for the heights
-        var control = new uint[h, w];
-        var layers = new int[w * h];
-        var painted = GameEngine.Terrain.GetPainted(terrain, area.Position.X, area.Position.Y, w, h);
-        var defaultLayer = settings.DefaultLayerIndex();
-        for (int z = 0; z < h; z++) {
-            for (int x = 0; x < w; x++) layers[z * w + x] = painted[z, x] < settings.layers.Length ? painted[z, x] : defaultLayer;
-        }
-        var orderedPaints = new List<Paint>();
-        foreach (var paint in paints.Values) {
-            if (paint.rect.Intersects(area)) orderedPaints.Add(paint);
-        }
-        orderedPaints.Sort((a, b) => a.order.CompareTo(b.order));
-        foreach (var paint in orderedPaints) {
-            foreach (var cell in paint.cells) {
-                int x = cell % columns - area.Position.X, z = cell / columns - area.Position.Y;
-                if (x >= 0 && z >= 0 && x < w && z < h) layers[z * w + x] = paint.layer;
-            }
-        }
-        var holes = new bool[w * h];
-        foreach (var stamp in stamps.Values) {
-            if (!stamp.hole || !stamp.rect.Intersects(area)) continue;
-            for (int i = 0; i < stamp.cells.Length; i++) {
-                if (stamp.weights[i] < 1) continue;
-                int x = stamp.cells[i] % columns - area.Position.X, z = stamp.cells[i] / columns - area.Position.Y;
-                if (x >= 0 && z >= 0 && x < w && z < h) holes[z * w + x] = true;
-            }
-        }
-        for (int z = 0; z < h; z++) {
-            for (int x = 0; x < w; x++) {
-                var index = z * w + x;
-                var stamp = best[index];
-                if (stamp != null && stamp.paintLayer >= 0 && (bestWeight[index] >= 1 || stamp.paintFalloff)) layers[index] = stamp.paintLayer;
-                control[z, x] = GameEngine.Terrain.EncodeControl(layers[index], holes[index]);
-            }
-        }
-        GameEngine.Terrain.SetControl(terrain, area.Position.X, area.Position.Y, control);
+        return (best, bestTarget, bestWeight);
+    }
 
+    //the base with the stamps over it
+    void RecomputeHeights(Rect2I area) {
+        int w = area.Size.X, h = area.Size.Y;
+        var heights = GameEngine.Terrain.GetHeights(terrain, area.Position.X, area.Position.Y, w, h);
+        var (best, bestTarget, bestWeight) = SelectStamps(area);
         var maxHeight = CityGroundHelper.maxHeight;
         for (int z = 0; z < h; z++) {
             for (int x = 0; x < w; x++) {
@@ -505,5 +491,105 @@ public class TerrainConformer {
             }
         }
         GameEngine.Terrain.SetConformedHeights(terrain, area.Position.X, area.Position.Y, heights);
+    }
+
+    //the layers of each sample, in order: the default layer, the auto-paint rules (on the conformed terrain), the painting
+    //by hand, the paint patches in their order, the stamps of the elements (as for the heights; the shoulders blend)
+    void RecomputeLayers(Rect2I area) {
+        int w = area.Size.X, h = area.Size.Y;
+        var (best, _, bestWeight) = SelectStamps(area);
+        var painted = GameEngine.Terrain.GetPainted(terrain, area.Position.X, area.Position.Y, w, h);
+        var samples = new TerrainLayerSet.Sample[w * h];
+        var defaultSample = TerrainLayerSet.Sample.Solid(layerSet.defaultLayer);
+        System.Array.Fill(samples, defaultSample);
+
+        if (layerSet.autoPaint.Count > 0) {
+            //the conformed heights with one sample around the area, for the slopes
+            var around = area.Grow(1).Intersection(new Rect2I(0, 0, columns, rows));
+            var conformed = GameEngine.Terrain.GetConformedHeights(terrain, around.Position.X, around.Position.Y, around.Size.X, around.Size.Y);
+            var maxHeight = CityGroundHelper.maxHeight;
+            float Meters(int gx, int gz) {
+                gx = System.Math.Clamp(gx, around.Position.X, around.End.X - 1) - around.Position.X;
+                gz = System.Math.Clamp(gz, around.Position.Y, around.End.Y - 1) - around.Position.Y;
+                return (Mathf.Clamp(conformed[gz, gx], 0, 1) - 0.5f) * 2 * maxHeight;
+            }
+            for (int z = 0; z < h; z++) {
+                for (int x = 0; x < w; x++) {
+                    int gx = x + area.Position.X, gz = z + area.Position.Y;
+                    var dx = (Meters(gx + 1, gz) - Meters(gx - 1, gz)) / (2 * pixelSize);
+                    var dz = (Meters(gx, gz + 1) - Meters(gx, gz - 1)) / (2 * pixelSize);
+                    var slope = Mathf.RadToDeg(Mathf.Atan(Mathf.Sqrt(dx * dx + dz * dz)));
+                    var height = Meters(gx, gz);
+                    var sample = defaultSample;
+                    foreach (var rule in layerSet.autoPaint) sample = sample.Mix(rule.layer, TerrainLayerSet.RuleWeight(rule, slope, height));
+                    samples[z * w + x] = sample;
+                }
+            }
+        }
+
+        //the painting by hand (layers removed from the city: what is under it)
+        for (int z = 0; z < h; z++) {
+            for (int x = 0; x < w; x++) {
+                var p = painted[z, x];
+                if (p.Equals(TerrainLayerSet.Sample.Unpainted)) continue;
+                if (p.baseLayer != TerrainLayerSet.None && layerSet.IndexOf(p.baseLayer) < 0) p.baseLayer = TerrainLayerSet.None;
+                if (p.overlay != TerrainLayerSet.None && layerSet.IndexOf(p.overlay) < 0) p.overlay = TerrainLayerSet.None;
+                samples[z * w + x] = p.Over(samples[z * w + x]);
+            }
+        }
+
+        var orderedPaints = new List<Paint>();
+        foreach (var paint in paints.Values) {
+            if (paint.rect.Intersects(area)) orderedPaints.Add(paint);
+        }
+        orderedPaints.Sort((a, b) => a.order.CompareTo(b.order));
+        foreach (var paint in orderedPaints) {
+            var id = LayerId(paint.layer);
+            if (id < 0) continue;
+            foreach (var cell in paint.cells) {
+                int x = cell % columns - area.Position.X, z = cell / columns - area.Position.Y;
+                if (x >= 0 && z >= 0 && x < w && z < h) samples[z * w + x] = TerrainLayerSet.Sample.Solid(id);
+            }
+        }
+        var holes = new bool[w * h];
+        foreach (var stamp in stamps.Values) {
+            if (!stamp.hole || !stamp.rect.Intersects(area)) continue;
+            for (int i = 0; i < stamp.cells.Length; i++) {
+                if (stamp.weights[i] < 1) continue;
+                int x = stamp.cells[i] % columns - area.Position.X, z = stamp.cells[i] / columns - area.Position.Y;
+                if (x >= 0 && z >= 0 && x < w && z < h) holes[z * w + x] = true;
+            }
+        }
+        var control = new uint[h, w];
+        var defaultIndex = System.Math.Max(0, layerSet.IndexOf(layerSet.defaultLayer));
+        for (int z = 0; z < h; z++) {
+            for (int x = 0; x < w; x++) {
+                var index = z * w + x;
+                var stamp = best[index];
+                if (stamp != null && stamp.paintLayer != null) {
+                    var id = LayerId(stamp.paintLayer);
+                    if (id >= 0) {
+                        if (bestWeight[index] >= 1) samples[index] = TerrainLayerSet.Sample.Solid(id);
+                        else if (stamp.paintFalloff) samples[index] = samples[index].Mix(id, bestWeight[index]);
+                    }
+                }
+                var sample = samples[index];
+                var baseIndex = layerSet.IndexOf(sample.baseLayer);
+                var overlayIndex = layerSet.IndexOf(sample.overlay);
+                if (baseIndex < 0) baseIndex = defaultIndex;
+                var blend = overlayIndex < 0 ? 0 : sample.blend;
+                control[z, x] = GameEngine.Terrain.EncodeControl(baseIndex, overlayIndex < 0 ? baseIndex : overlayIndex, blend, holes[index]);
+            }
+        }
+        GameEngine.Terrain.SetControl(terrain, area.Position.X, area.Position.Y, control);
+    }
+
+    //the id of a layer named by an element, -1 (with a warning, once) if the city has no such layer
+    readonly HashSet<string> missingLayers = new HashSet<string>();
+
+    int LayerId(string name) {
+        var id = layerSet.IdOf(name);
+        if (id < 0 && missingLayers.Add(name)) GameEngine.LogWarning("The terrain layer " + name + " painted by an element isn't a layer of the city.");
+        return id;
     }
 }

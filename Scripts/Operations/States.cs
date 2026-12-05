@@ -19,6 +19,7 @@ namespace Operations {
                 case "string":
                 case "texture":
                 case "mesh":
+                case "terrainLayer":
                 case "preset":
                 case "file":
                 case "folder": return state.Str(key);

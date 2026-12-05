@@ -139,7 +139,7 @@ A node standing for one element of an `array` or `customCityProperties` paramete
 
 ### `CityGroundHelper` (`CityGroundHelper.cs`)
 
-The script on the `CityGroundHelper` node. It starts the program (see [Architecture Overview](Architecture-Overview#scene-tree-and-startup)), owns the `ElementManager` and the progress bar, and manages the heightmap terrain: creating it with default or loaded heights (`SetHeights`, `SetDefaultHeights`, `ApplyHeightmap` from a grayscale image), the grid and ground overlay materials (`LoadOverlayTexture`, `SwitchMaterial`, `SwitchTransparency`), the brush circle of the terrain tools, and saving the city (`SaveCity` stores the core feature version in the preferences and writes `city.json.gz`). Its static fields hold the terrain size, heightmap resolution and maximum height of the current city.
+The script on the `CityGroundHelper` node. It starts the program (see [Architecture Overview](Architecture-Overview#scene-tree-and-startup)), owns the `ElementManager` and the progress bar, and manages the heightmap terrain: creating it with default or loaded heights (`SetHeights`, `SetDefaultHeights`; images are imported by `Operations.TerrainFiles`), the grid and ground overlay materials (`LoadOverlayTexture`, `SwitchMaterial`, `SwitchTransparency`), the brush circle of the terrain tools, and saving the city (`SaveCity` stores the core feature version in the preferences and writes `city.json.gz`). Its static fields hold the terrain size, heightmap resolution and maximum height of the current city.
 
 ### `CitywideTerrainGenerator` (`CitywideTerrainGenerator.cs`)
 

@@ -52,10 +52,17 @@ namespace CityEncoder {
                 savedCity.heightMap = GetEncodedHeights(manager);
                 var painted = GameEngine.Terrain.GetAllPainted(manager.builder.helper.terrainObj);
                 if (painted != null) {
-                    var paintedBytes = new byte[painted.Length];
-                    System.Buffer.BlockCopy(painted, 0, paintedBytes, 0, paintedBytes.Length);
-                    savedCity.terrainLayers = System.Convert.ToBase64String(Compress(paintedBytes));
+                    int n = painted.Length, columns = painted.GetLength(1);
+                    var paintedBytes = new byte[n * 3];
+                    for (int i = 0; i < n; i++) {
+                        var sample = painted[i / columns, i % columns];
+                        paintedBytes[i] = sample.baseLayer;
+                        paintedBytes[n + i] = sample.overlay;
+                        paintedBytes[2 * n + i] = sample.blend;
+                    }
+                    savedCity.terrainPainting = System.Convert.ToBase64String(Compress(paintedBytes));
                 }
+                savedCity.terrain = manager.TerrainLayers;
                 savedCity.maxHeight = CityGroundHelper.maxHeight;
             } catch (System.Exception e) {
                 GameEngine.LogError(e.ToString());

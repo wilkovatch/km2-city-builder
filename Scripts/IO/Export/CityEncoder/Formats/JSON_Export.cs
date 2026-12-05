@@ -66,6 +66,7 @@ namespace CityEncoder {
                         default: return -1;
                     }
                 });
+                geometry.terrainLayers = manager.TerrainLayers;
                 savedCity.materialDict = geometry.materials.ToArray();
                 savedCity.meshDict = geometry.meshes.ToArray();
             } catch (System.Exception e) {

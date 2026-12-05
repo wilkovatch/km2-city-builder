@@ -162,11 +162,11 @@ namespace History {
     }
 
     //The tiles of the layers painted by hand touched by a paint stroke
-    sealed class LayerTilesChange : TilesChange<byte> {
-        protected override byte[,] Read(Node3D terrain, int x, int y, int width, int height) => GameEngine.Terrain.GetPainted(terrain, x, y, width, height);
-        protected override int SampleBytes => 1;
+    sealed class LayerTilesChange : TilesChange<TerrainLayerSet.Sample> {
+        protected override TerrainLayerSet.Sample[,] Read(Node3D terrain, int x, int y, int width, int height) => GameEngine.Terrain.GetPainted(terrain, x, y, width, height);
+        protected override int SampleBytes => 3;
 
-        protected override void Write(ElementManager manager, Dictionary<(int x, int y), byte[,]> tiles) {
+        protected override void Write(ElementManager manager, Dictionary<(int x, int y), TerrainLayerSet.Sample[,]> tiles) {
             var terrain = manager.builder.helper.terrainObj;
             foreach (var tile in tiles) GameEngine.Terrain.SetPainted(terrain, tile.Key.x * TileSize, tile.Key.y * TileSize, tile.Value);
         }
@@ -215,6 +215,19 @@ namespace History {
         public void Undo(ElementManager manager) => Write(manager, before, maxHeightBefore);
         public void Redo(ElementManager manager) => Write(manager, after, maxHeightAfter);
         public long Bytes => (before?.Length ?? 0) + (after?.Length ?? 0);
+    }
+
+    //The terrain layers of the city (TerrainLayerSet): the whole set before and after, as JSON
+    sealed class TerrainLayersChange : IRawChange {
+        public string before, after;
+
+        void Write(ElementManager manager, string json) {
+            manager.SetTerrainLayers(json == null ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<TerrainLayerSet>(json));
+        }
+
+        public void Undo(ElementManager manager) => Write(manager, before);
+        public void Redo(ElementManager manager) => Write(manager, after);
+        public long Bytes => (before?.Length ?? 0) * 2 + (after?.Length ?? 0) * 2;
     }
 
     //The city rotation turns the heightmap by a multiple of 90 degrees, which is undone by turning it back
@@ -540,6 +553,15 @@ namespace History {
             } catch (System.Exception e) {
                 GameEngine.LogError("Undo: could not capture the heightmap: " + e);
             }
+        }
+
+        //records a change of the terrain layers of the city: call before changing them (then ElementManager.SetTerrainLayers)
+        public static void RecordTerrainLayers(TerrainLayerSet before, TerrainLayerSet after) {
+            if (!Recording) return;
+            current.raw.Add(new TerrainLayersChange {
+                before = before == null ? null : Newtonsoft.Json.JsonConvert.SerializeObject(before),
+                after = after == null ? null : Newtonsoft.Json.JsonConvert.SerializeObject(after)
+            });
         }
 
         public static void RecordHeightmapRotation(int rotation) {

@@ -341,6 +341,7 @@ namespace Api {
         public object GetGeometry(ElementRef @ref) {
             var e = Resolve(@ref);
             using (var geometry = new CityEncoder.ExportGeometry(x => IdOf(x))) {
+                geometry.terrainLayers = M.TerrainLayers;
                 object element;
                 switch (e) {
                     case Road r: element = geometry.GetRoad(r, IdOf(r)); break;
@@ -406,9 +407,9 @@ namespace Api {
                 pixelSize = Operations.Terrain.GetPixelSize(builder.helper),
                 origin = -CityGroundHelper.terrainSize * 0.5f,
                 //the terrain is the real ground: conformed to the elements of the types with a terrain stamp, painted
-                //with the layers of the core (CoreTerrainSettings)
+                //with the layers of the city (TerrainLayerSet, see terrain.layers.list)
                 conform = M.terrainConformer.Active,
-                layers = CoreTerrainSettings.Get()?.LayerNames() ?? new List<string>()
+                layers = M.TerrainLayers?.Names() ?? new List<string>()
             };
         }
     }

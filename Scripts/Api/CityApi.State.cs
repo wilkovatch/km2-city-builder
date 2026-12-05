@@ -39,6 +39,7 @@ namespace Api {
                 case "string":
                 case "texture":
                 case "mesh":
+                case "terrainLayer":
                     if (value.Type != JTokenType.String) throw ApiException.InvalidValue("'" + name + "' needs a string");
                     return value.Value<string>();
                 case "reference": {

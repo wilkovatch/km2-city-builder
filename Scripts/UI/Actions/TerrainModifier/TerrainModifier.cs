@@ -30,7 +30,12 @@ namespace TerrainModifier {
                 if (!Input.GetInputPressed(KeyCommand.Select)) return;
             }
             if (!hits[0].HasValue) return;
-            ApplyAt(hits[0].Value.point, singleStep ? intensity : (intensity * (float)helper.GetProcessDeltaTime()));
+            ApplyAt(hits[0].Value.point, singleStep ? intensity : StepStrength((float)helper.GetProcessDeltaTime()));
+        }
+
+        //the strength of a step of the continuous brush lasting dt seconds
+        protected virtual float StepStrength(float dt) {
+            return intensity * dt;
         }
 
         //one step of the brush centered on the point (program coordinates), with the given strength

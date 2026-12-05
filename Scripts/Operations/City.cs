@@ -422,7 +422,7 @@ namespace Operations {
                 var trueName = p.fullName();
                 if (p.type == "int" || p.type == "float" || p.type == "string" || p.type == "bool") {
                     subRes.Add((trueName, p.type));
-                } else if (p.type == "texture") {
+                } else if (p.type == "texture" || p.type == "terrainLayer") {
                     subRes.Add((trueName, "string"));
                 } else if (p.type == "enum") {
                     subRes.Add((trueName, "int"));

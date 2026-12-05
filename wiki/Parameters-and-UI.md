@@ -53,6 +53,7 @@ Definitions and loop variables are described in [Expression Language](Expression
 | `int` | Integer input (empty is 0) | integer | float variable |
 | `enum` | Dropdown (`enumLabels`) | index of the option | float variable |
 | `string` | Text input | string | — |
+| `terrainLayer` | Dropdown of the terrain layers of the city (cores with a heightmap terrain, see [Core Heightmap Terrain](Core-Heightmap-Terrain)) | the layer's name (unset: the first layer) | — |
 | `texture` | Texture field + selector | relative texture path | — (referenced by name in `textures` lists) |
 | `mesh` | Mesh field + selector | relative mesh path | — |
 | `vec2`, `vec3` | none | vector | vector variable |

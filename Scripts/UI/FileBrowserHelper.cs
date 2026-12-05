@@ -29,6 +29,13 @@ public partial class FileBrowserHelper : Control {
         ShowDialog(FileDialog.FileModeEnum.OpenFile, SM.Get("SELECT_FILE"), filters, startDir);
     }
 
+    //a file to write: filters as "*.png;Label", the file name suggested
+    public void SaveFileAs(List<string> filters, string defaultFile, Action<string> post) {
+        this.post = post;
+        ShowDialog(FileDialog.FileModeEnum.SaveFile, SM.Get("SELECT_FILE"), filters);
+        dialog.CurrentFile = defaultFile;
+    }
+
     public void LoadFolder(Action<string> post) {
         this.post = post;
         ShowDialog(FileDialog.FileModeEnum.OpenDir, SM.Get("SELECT_FOLDER"), null);

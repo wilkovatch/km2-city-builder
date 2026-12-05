@@ -3,41 +3,6 @@ using Godot;
 namespace Operations {
     //Editing of the terrain heights
     public static class Terrain {
-        //the values match the modifiers of the terrain editor
-        public enum BrushMode {
-            None = 0,
-            Raise = 1,
-            Lower = 2,
-            Level = 3,
-            Paint = 4
-        }
-
-        //the brush of the terrain editor. levelHeight: the height to level to, null for the height under the brush center;
-        //layer: the layer the paint mode paints (an index of the core's terrain layers, -1 to erase the painting)
-        public static TerrainModifier.TerrainModifier CreateBrush(CityGroundHelper helper, BrushMode mode, float range, float intensity, bool singleStep, float? levelHeight, int layer = -1) {
-            switch (mode) {
-                case BrushMode.Paint:
-                    return new TerrainModifier.Paint(helper, range, layer, singleStep);
-                case BrushMode.Raise:
-                    return new TerrainModifier.RaiseFlat(helper, range, intensity, singleStep);
-                case BrushMode.Lower:
-                    return new TerrainModifier.RaiseFlat(helper, range, -intensity, singleStep);
-                case BrushMode.Level:
-                    return new TerrainModifier.Level(helper, range, intensity * intensity, singleStep, levelHeight.HasValue, levelHeight ?? 0);
-                default:
-                    return null;
-            }
-        }
-
-        //one step of the brush (the same as a click with the continuous mode off)
-        public static bool ApplyBrush(CityGroundHelper helper, BrushMode mode, Vector3 position, float range, float intensity, float? levelHeight, int layer = -1) {
-            if (range < 0) range = 0;
-            var brush = CreateBrush(helper, mode, range, intensity, true, levelHeight, layer);
-            if (brush == null) return false;
-            brush.ApplyAt(position, brush.intensity);
-            return true;
-        }
-
         //the terrain height under the point (program coordinates), from above: as drawn (the conformed terrain, see
         //TerrainConformer), or the base heights the elements follow
         public static float GetHeight(Vector3 position, bool baseHeights = false) {
@@ -55,11 +20,11 @@ namespace Operations {
         }
 
         //the heightmap stores 0-1 values, 0.5 being the height 0
-        static float ToMeters(float value) {
+        internal static float ToMeters(float value) {
             return (value - 0.5f) * 2 * CityGroundHelper.maxHeight;
         }
 
-        static float ToValue(float meters) {
+        internal static float ToValue(float meters) {
             return 0.5f + meters / (CityGroundHelper.maxHeight * 2);
         }
 
@@ -113,21 +78,33 @@ namespace Operations {
         //jsonFile (added to files); null if the core doesn't export it
         public static IO.ExportedCity.Terrain Export(CityGroundHelper helper, string jsonFile, System.Collections.Generic.List<string> files) {
             var settings = CoreTerrainSettings.Get();
-            if (settings == null || !settings.export || helper.terrainObj == null) return null;
+            var set = helper.elementManager.TerrainLayers;
+            if (settings == null || !settings.export || helper.terrainObj == null || set == null) return null;
             var size = GetGridSize(helper);
             var heights = GameEngine.Terrain.GetConformedHeights(helper.terrainObj, 0, 0, size, size);
             var painted = helper.elementManager.terrainConformer.Active;
             var control = painted ? GameEngine.Terrain.GetControl(helper.terrainObj, 0, 0, size, size) : null;
-            var defaultLayer = settings.DefaultLayerIndex();
+            var defaultLayer = System.Math.Max(0, set.IndexOf(set.defaultLayer));
             var heightBytes = new byte[size * size * 4];
             var layerBytes = new byte[size * size];
+            var overlayBytes = new byte[size * size];
+            var blendBytes = new byte[size * size];
             var holeBytes = new byte[size * size];
             for (int z = 0; z < size; z++) {
                 for (int x = 0; x < size; x++) {
                     int i = z * size + x;
                     System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(new System.Span<byte>(heightBytes, i * 4, 4), ToMeters(heights[z, x]));
-                    layerBytes[i] = (byte)(painted ? GameEngine.Terrain.ControlLayer(control[z, x]) : defaultLayer);
-                    holeBytes[i] = (byte)(painted && GameEngine.Terrain.ControlHole(control[z, x]) ? 1 : 0);
+                    if (painted) {
+                        var c = control[z, x];
+                        layerBytes[i] = (byte)GameEngine.Terrain.ControlDominant(c);
+                        var blend = GameEngine.Terrain.ControlBlend(c);
+                        //the weaker layer as overlay, with its weight
+                        overlayBytes[i] = (byte)(blend >= 128 ? GameEngine.Terrain.ControlLayer(c) : GameEngine.Terrain.ControlOverlay(c));
+                        blendBytes[i] = (byte)(blend >= 128 ? 255 - blend : blend);
+                        holeBytes[i] = (byte)(GameEngine.Terrain.ControlHole(c) ? 1 : 0);
+                    } else {
+                        layerBytes[i] = overlayBytes[i] = (byte)defaultLayer;
+                    }
                 }
             }
             var stem = System.IO.Path.GetFileNameWithoutExtension(jsonFile);
@@ -139,6 +116,14 @@ namespace Operations {
                 files?.Add(path);
                 return name;
             }
+            var layerInfo = new IO.ExportedCity.TerrainLayer[set.layers.Count];
+            for (int i = 0; i < layerInfo.Length; i++) {
+                var layer = set.layers[i];
+                layerInfo[i] = new IO.ExportedCity.TerrainLayer {
+                    name = layer.name, texture = layer.texture, texturePath = TerrainLayers.FindTexture(layer.texture), textureSize = layer.textureSize,
+                    color = layer.color ?? new float[] { 255, 0, 255 }, fields = layer.fields ?? new System.Collections.Generic.Dictionary<string, string>()
+                };
+            }
             return new IO.ExportedCity.Terrain {
                 size = CityGroundHelper.terrainSize,
                 resolution = CityGroundHelper.heightmapResolution,
@@ -148,8 +133,11 @@ namespace Operations {
                 maxHeight = CityGroundHelper.maxHeight,
                 heightsFile = Write(".heights.f32", heightBytes),
                 layersFile = Write(".layers.u8", layerBytes),
+                overlaysFile = Write(".overlays.u8", overlayBytes),
+                blendsFile = Write(".blends.u8", blendBytes),
                 holesFile = Write(".holes.u8", holeBytes),
-                layers = settings.LayerNames().ToArray(),
+                layers = set.Names().ToArray(),
+                layerInfo = layerInfo,
                 defaultLayer = defaultLayer
             };
         }
@@ -164,33 +152,35 @@ namespace Operations {
             helper.elementManager.worldChanged = true;
         }
 
-        //whether the layers of the terrain can be painted by hand (the core has a heightmap terrain with layers)
+        //whether the layers of the terrain can be painted by hand (the core has a heightmap terrain, the city has layers)
         public static bool CanPaint(CityGroundHelper helper) {
-            var settings = CoreTerrainSettings.Get();
-            return settings != null && settings.layers.Length > 0 && helper.elementManager.terrainConformer.Active;
+            var set = helper.elementManager.TerrainLayers;
+            return set != null && set.layers.Count > 0 && helper.elementManager.terrainConformer.Active;
         }
 
-        //the layers painted by hand in an area of the grid, indexed [z, x]: indices of the core's layers, -1 where nothing
-        //was painted (the default layer, unless an element paints there)
-        public static int[,] GetPaintedLayers(CityGroundHelper helper, int x, int z, int width, int depth) {
-            var values = GameEngine.Terrain.GetPainted(helper.terrainObj, x, z, width, depth);
-            var res = new int[depth, width];
+        //the layers painted by hand in an area of the grid, indexed [z, x] (TerrainLayerSet.None: what is under the painting)
+        public static TerrainLayerSet.Sample[,] GetPainting(CityGroundHelper helper, int x, int z, int width, int depth) {
+            return GameEngine.Terrain.GetPainted(helper.terrainObj, x, z, width, depth);
+        }
+
+        //paints layers by hand in an area of the grid, indexed [z, x], as a terrain edit
+        public static void SetPainting(CityGroundHelper helper, int x, int z, TerrainLayerSet.Sample[,] values) {
+            History.UndoManager.TouchLayers(x, z, values.GetLength(1), values.GetLength(0));
+            GameEngine.Terrain.SetPainted(helper.terrainObj, x, z, values);
+        }
+
+        //the layers of an area of the grid as drawn and exported (the painting with the paints of the elements), indexed
+        //[z, x]: positions in the city's layers and the blend of the overlay, and the holes
+        public static (int baseLayer, int overlay, int blend, bool hole)[,] GetVisibleLayers(CityGroundHelper helper, int x, int z, int width, int depth) {
+            var control = GameEngine.Terrain.GetControl(helper.terrainObj, x, z, width, depth);
+            var res = new (int, int, int, bool)[depth, width];
             for (int i = 0; i < depth; i++) {
-                for (int j = 0; j < width; j++) res[i, j] = values[i, j] == GameEngine.Terrain.Unpainted ? -1 : values[i, j];
+                for (int j = 0; j < width; j++) {
+                    var c = control[i, j];
+                    res[i, j] = (GameEngine.Terrain.ControlLayer(c), GameEngine.Terrain.ControlOverlay(c), GameEngine.Terrain.ControlBlend(c), GameEngine.Terrain.ControlHole(c));
+                }
             }
             return res;
-        }
-
-        //paints layers by hand in an area of the grid, indexed [z, x] (-1 erases the painting), as a terrain edit
-        public static void SetPaintedLayers(CityGroundHelper helper, int x, int z, int[,] layers) {
-            var depth = layers.GetLength(0);
-            var width = layers.GetLength(1);
-            var values = new byte[depth, width];
-            for (int i = 0; i < depth; i++) {
-                for (int j = 0; j < width; j++) values[i, j] = layers[i, j] < 0 ? GameEngine.Terrain.Unpainted : (byte)layers[i, j];
-            }
-            History.UndoManager.TouchLayers(x, z, width, depth);
-            GameEngine.Terrain.SetPainted(helper.terrainObj, x, z, values);
         }
 
         //sets the heights (in meters) of an area of the grid, indexed [z, x], as a terrain edit; returns how many were

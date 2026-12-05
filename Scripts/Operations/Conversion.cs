@@ -86,6 +86,7 @@ namespace Operations {
             var polygons = new JArray();
             var customElements = new JArray();
             using (var geometry = new CityEncoder.ExportGeometry(Id)) {
+                geometry.terrainLayers = manager.TerrainLayers;
                 foreach (var e in GetContext(manager, elements)) {
                     switch (e) {
                         case Road r: roads.Add(JToken.FromObject(geometry.GetRoad(r, Id(r)))); break;

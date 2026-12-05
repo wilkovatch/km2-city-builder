@@ -188,7 +188,7 @@ namespace CityDecoder {
             CityGroundHelper.heightmapResolution = loadedCity.heightmapResolution;
             CityGroundHelper.terrainSize = loadedCity.terrainSize;
             if (decoded.heights != null) {
-                await manager.builder.helper.SetHeightsAsync(decoded.heights, loadedCity.maxHeight, progressBar, GetDecodedLayers(loadedCity.terrainLayers, loadedCity.heightmapResolution));
+                await manager.builder.helper.SetHeightsAsync(decoded.heights, loadedCity.maxHeight, progressBar, GetDecodedPainting(loadedCity, loadedCity.heightmapResolution));
             }
             else {
                 await manager.builder.helper.SetDefaultHeightsAsync(loadedCity.maxHeight, progressBar);
@@ -223,6 +223,7 @@ namespace CityDecoder {
 
             loadedCity.cityProperties.FlagAsChanged();
             manager.GetDummy<CityProperties>().SetState(loadedCity.cityProperties);
+            manager.SetTerrainLayers(loadedCity.terrain);
 
             foreach (var mesh in loadedCity.meshes) {
                 n++;
@@ -525,15 +526,22 @@ namespace CityDecoder {
             return res.ToArray();
         }
 
-        //the terrain layers painted by hand (see IO.SavedCity.SavedCity.terrainLayers), null if none or invalid
-        static byte[,] GetDecodedLayers(string str, int resolution) {
+        //the terrain layers painted by hand (see IO.SavedCity.SavedCity.terrainPainting; the base layers only of terrainLayers,
+        //whose indices of the core's layers are the ids of the default city layers), null if none or invalid
+        static TerrainLayerSet.Sample[,] GetDecodedPainting(IO.SavedCity.SavedCity city, int resolution) {
+            var planes = string.IsNullOrEmpty(city.terrainPainting) ? 1 : 3;
+            var str = planes == 3 ? city.terrainPainting : city.terrainLayers;
             if (string.IsNullOrEmpty(str)) return null;
             try {
                 var bytes = Decompress(System.Convert.FromBase64String(str));
                 var tRes = resolution + 1;
-                if (bytes.Length != tRes * tRes) throw new InvalidDataException(bytes.Length + " samples instead of " + tRes * tRes);
-                var res = new byte[tRes, tRes];
-                System.Buffer.BlockCopy(bytes, 0, res, 0, bytes.Length);
+                var n = tRes * tRes;
+                if (bytes.Length != n * planes) throw new InvalidDataException(bytes.Length + " bytes instead of " + n * planes);
+                var res = new TerrainLayerSet.Sample[tRes, tRes];
+                for (int i = 0; i < n; i++) {
+                    res[i / tRes, i % tRes] = planes == 3 ? new TerrainLayerSet.Sample(bytes[i], bytes[n + i], bytes[2 * n + i])
+                        : new TerrainLayerSet.Sample(bytes[i], TerrainLayerSet.None, 0);
+                }
                 return res;
             } catch (System.Exception e) {
                 GameEngine.LogWarning("The painted terrain layers of the city could not be read: " + e.Message);

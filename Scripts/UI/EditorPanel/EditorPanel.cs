@@ -247,6 +247,11 @@ public abstract partial class EditorPanel {
                     case "reference":
                         field = p.AddFieldReferenceField(builder, GetString(param.label), getObject, pFullName, param, getObject, elem.width, GetString(param.tooltip));
                         break;
+                    case "terrainLayer":
+                        //the layers of the city's heightmap terrain, by name (TerrainLayerSet)
+                        var layerNames = builder.helper.elementManager.TerrainLayers?.Names() ?? new List<string>();
+                        field = p.AddFieldNamedDropdown(GetString(param.label), layerNames, getObject, pFullName, null, elem.width, GetString(param.tooltip));
+                        break;
                     case "preset":
                         if (!AllowsScriptParameterTypes()) break;
                         field = p.AddFieldNamedDropdown(GetString(param.label), ScriptCatalog.PresetNames(param.presetCategory), getObject, pFullName, null, elem.width, GetString(param.tooltip));

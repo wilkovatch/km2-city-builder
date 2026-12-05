@@ -36,6 +36,26 @@ public partial class ElementManager : Scriptable {
     public CityBuilderMenuBar builder;
     //the stamps of the elements on the heightmap terrain, for the cores whose terrain is the real ground
     public readonly TerrainConformer terrainConformer = new TerrainConformer();
+    TerrainLayerSet terrainLayers;
+
+    //the terrain layers of the city (the core's defaults until set), null if the core has no heightmap terrain
+    public TerrainLayerSet TerrainLayers {
+        get {
+            var settings = CoreTerrainSettings.Get();
+            if (settings == null) return null;
+            terrainLayers ??= TerrainLayerSet.FromCore(settings);
+            return terrainLayers;
+        }
+    }
+
+    //replaces the terrain layers of the city (null: the core's defaults); the terrain is painted again at the next update
+    //(see Operations.TerrainLayers for the undoable changes)
+    public void SetTerrainLayers(TerrainLayerSet set) {
+        set?.Validate();
+        set?.FillFields(CoreTerrainSettings.Get());
+        terrainLayers = set;
+        TerrainLayers?.Changed();
+    }
     //the parts of the roads split by the last action, finished at the next update (see RoadSplitter.FinishPart)
     readonly Dictionary<Road, RoadSplitter.Part> splitParts = new Dictionary<Road, RoadSplitter.Part>();
     readonly List<CustomElement> updatedCustomElements = new List<CustomElement>();
@@ -969,6 +989,7 @@ public partial class ElementManager : Scriptable {
     public void EraseCity() {
         EndInteractiveRoadEdit();
         terrainConformer.Reset();
+        terrainLayers = null;
         deferredRoadSurfacesChanged = false;
         History.UndoManager.Suppress(true);
         MaterialManager.ClearCache();

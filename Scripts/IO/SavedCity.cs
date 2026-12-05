@@ -136,8 +136,15 @@ namespace IO.SavedCity {
         public float maxHeight;
         public int terrainSize;
         public string heightMap;
-        //the terrain layers painted by hand (one byte per heightmap sample, 255 for none), compressed like heightMap;
-        //omitted if nothing was painted
+        //the terrain layers of the city (for the cores with a heightmap terrain; the core's defaults if missing)
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public TerrainLayerSet terrain;
+        //the layers painted by hand, compressed like heightMap: three planes of one byte per heightmap sample, the base
+        //layer ids, the overlay layer ids (255: what is under the painting) and the blends (the weight of the overlay,
+        //0-255); omitted if nothing was painted
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string terrainPainting;
+        //only read: the painting of the cities saved before the blends (one plane of base layers, by index of the core's layers)
         [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
         public string terrainLayers;
         public ObjectState cityProperties;

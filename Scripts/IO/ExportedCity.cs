@@ -179,6 +179,17 @@ namespace IO.ExportedCity {
         public string[] ancestry; //the type itself, then its ancestors, nearest first
     }
 
+    //A terrain layer of the city (TerrainLayerSet), for the exporters
+    [System.Serializable]
+    public class TerrainLayer {
+        public string name;
+        public string texture; //as set in the city (a file of the city folders)
+        public string texturePath; //the absolute path of the texture found, null if missing
+        public float textureSize; //meters per repetition of the texture
+        public float[] color; //RGB 0-255
+        public System.Collections.Generic.Dictionary<string, string> fields; //the core's layer fields (CoreTerrainSettings.layerFields)
+    }
+
     //The heightmap terrain, for the cores where it's the real ground (CoreTerrainSettings with export): the conformed
     //heights (the base with the stamps of the elements), the painted layers and the holes. The samples are in files next
     //to the JSON (file names relative to its folder), row by row along +z from the origin corner, each row along +x:
@@ -192,9 +203,12 @@ namespace IO.ExportedCity {
         public float origin; //x and z of the first sample (-size / 2)
         public float maxHeight; //the heights are between -maxHeight and maxHeight
         public string heightsFile; //float32 little endian, meters
-        public string layersFile; //uint8, the index of the layer in layers
+        public string layersFile; //uint8, the index (in layers) of the stronger layer of the sample
+        public string overlaysFile; //uint8, the index of the weaker layer (blended over the stronger one)
+        public string blendsFile; //uint8, the weight of the weaker layer, 0-127 (0: the stronger layer only)
         public string holesFile; //uint8, 1 for a hole
-        public string[] layers; //the names of the layers of the core
+        public string[] layers; //the names of the layers of the city
+        public TerrainLayer[] layerInfo; //the layers of the city, in the same order
         public int defaultLayer;
     }
 

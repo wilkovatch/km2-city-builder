@@ -96,7 +96,7 @@ public partial class CityGroundHelper: ThisScriptable {
     }
 
     //painted: the layers painted by hand (see GameEngine.Terrain.SetAllPainted), null for none
-    public void SetHeights(float[,] heights, byte[,] painted = null) {
+    public void SetHeights(float[,] heights, TerrainLayerSet.Sample[,] painted = null) {
         GO.Destroy(terrainObj);
         terrainObj = GameEngine.Terrain.CreateTerrainGameObject(heights, heightmapResolution, terrainSize, maxHeight, GetGridMaterial(), this);
         if (painted != null) GameEngine.Terrain.SetAllPainted(terrainObj, painted);
@@ -106,7 +106,7 @@ public partial class CityGroundHelper: ThisScriptable {
     }
 
     //creates the terrain with the given heights
-    public async System.Threading.Tasks.Task SetHeightsAsync(float[,] heights, float scale, Operations.ProgressReporter progressBar, byte[,] painted = null) {
+    public async System.Threading.Tasks.Task SetHeightsAsync(float[,] heights, float scale, Operations.ProgressReporter progressBar, TerrainLayerSet.Sample[,] painted = null) {
         maxHeight = scale;
         progressBar.SetText(SM.Get("GENERATING_TERRAIN"));
         progressBar.SetActive(true);
@@ -140,42 +140,6 @@ public partial class CityGroundHelper: ThisScriptable {
         RefreshOverlay();
         RestoreTerrainVisibility();
         //the progress bar stays visible: the caller goes on loading the city
-    }
-
-    public void ApplyHeightmap(string filename, float scale) {
-        _ = ApplyHeightmapAsync(filename, scale, null);
-    }
-
-    //sets the terrain heights from a grayscale image (a single undo step)
-    public async System.Threading.Tasks.Task ApplyHeightmapAsync(string filename, float scale, System.IProgress<(float, string)> progress) {
-        var text = SM.Get("GENERATING_TERRAIN");
-        curProgressBar.SetText(text);
-        curProgressBar.SetActive(true);
-        curProgressBar.SetProgress(0);
-        try {
-            var tex = GameEngine.Texture.GetSampleableImage(MaterialManager.GetTexture(filename, true));
-            var size = heightmapResolution + 1;
-            var heights = new float[size, size];
-            await ToSignal(GetTree(), "process_frame");
-            for (int x = 0; x < size; x++) {
-                for (int y = 0; y < size; y++) {
-                    var c = GameEngine.Texture.ToGrayscale(GameEngine.Texture.SampleBilinear(tex, 1.0f * x / size, 1.0f * y / size));
-                    heights[y, x] = 0.5f + c * 0.5f * scale / maxHeight;
-                }
-                if (x % 512 == 0) {
-                    float percent = 1.0f * x / size;
-                    curProgressBar.SetProgress(percent);
-                    progress?.Report((percent, text));
-                    await ToSignal(GetTree(), "process_frame");
-                }
-            }
-            History.UndoManager.Begin(SM.Get("LOAD_HEIGHTMAP"));
-            History.UndoManager.TouchWholeHeightmap();
-            GameEngine.Terrain.SetHeightmap(terrainObj, maxHeight, heights);
-            History.UndoManager.Commit();
-        } finally {
-            curProgressBar.SetActive(false);
-        }
     }
 
     float GetTransparency(int value) {
@@ -248,6 +212,11 @@ public partial class CityGroundHelper: ThisScriptable {
     // Terrain3D needs the parameters of the overlay material copied over.
     void RefreshOverlay() {
         if (!matIsGrid) GameEngine.Terrain.RefreshMaterial(terrainObj);
+    }
+
+    //the shape of the brush on the textured terrain (the grid draws a circle), null for a plain disc
+    public void SetBrushImage(Godot.Image image) {
+        GameEngine.Terrain.SetBrushImage(terrainObj, image);
     }
 
     public void SetCirclePosition(Vector3 HitPoint, float radius) {

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Godot;
 using GDExtension.Wrappers;
+using PaintSample = TerrainLayerSet.Sample;
 
 public static partial class GameEngine {
     public static void Print(string message) {
@@ -748,6 +749,15 @@ public static partial class GameEngine {
             ScrollDown,
             Copy,
             Paste,
+            BrushSmaller,
+            BrushBigger,
+            BrushTool1,
+            BrushTool2,
+            BrushTool3,
+            BrushTool4,
+            BrushTool5,
+            BrushTool6,
+            BrushTool7,
         }
 
         public static Dictionary<KeyCommand, (Key key, Key modifier)> keyMapping = new Dictionary<KeyCommand, (Key, Key)>() {
@@ -771,6 +781,15 @@ public static partial class GameEngine {
             { KeyCommand.ToggleSnapping, (Key.G, Key.None) },
             { KeyCommand.Down, (Key.Down, Key.None) },
             { KeyCommand.Up, (Key.Up, Key.None) },
+            { KeyCommand.BrushSmaller, (Key.Bracketleft, Key.None) },
+            { KeyCommand.BrushBigger, (Key.Bracketright, Key.None) },
+            { KeyCommand.BrushTool1, (Key.Key1, Key.None) },
+            { KeyCommand.BrushTool2, (Key.Key2, Key.None) },
+            { KeyCommand.BrushTool3, (Key.Key3, Key.None) },
+            { KeyCommand.BrushTool4, (Key.Key4, Key.None) },
+            { KeyCommand.BrushTool5, (Key.Key5, Key.None) },
+            { KeyCommand.BrushTool6, (Key.Key6, Key.None) },
+            { KeyCommand.BrushTool7, (Key.Key7, Key.None) },
         };
 
         //note: must not overlap with the above
@@ -2586,15 +2605,16 @@ public static partial class GameEngine {
             // Areas of the base edited since TakeBaseEdits, in program grid coordinates (x, row); BaseReplaced: all of it
             public readonly List<Rect2I> BaseEdits = new();
             public bool BaseReplaced;
-            // The Terrain3D control map of each sample (rows along the program's Z, as the heights): the painted layer is
-            // the base texture id (bits 27-31), bit 2 is a hole. Null while nothing was painted.
+            // The Terrain3D control map of each sample (rows along the program's Z, as the heights): base texture
+            // (bits 27-31), overlay texture (22-26), blend (14-21), bit 2 a hole (see EncodeControl). Null while nothing was painted.
             public uint[,] Control;
-            // The layers painted by hand (the base layer map, saved with the city), rows as the heights: a layer index, or
-            // Unpainted. The elements paint over it (see TerrainConformer). Null while nothing was painted.
-            public byte[,] Painted;
+            // The layers painted by hand (saved with the city), rows as the heights: layer ids with the blend, None for what
+            // is under the painting. The elements paint over it (see TerrainConformer). Null while nothing was painted.
+            public PaintSample[,] Painted;
             // The textures the terrain is drawn with instead of the grid (see SetTextureLayers), null for the grid
             public TextureLayer[] TextureLayers;
             public Decal BrushDecal;
+            public Image BrushImage; // the image of the brush decal (SetBrushImage), null for a plain disc
             public Godot.Color[] LayerColors;
             public float LayerTint;
             public float MaxHeight;
@@ -2989,11 +3009,20 @@ public static partial class GameEngine {
         public const uint HoleBit = 1u << 2;
         const int BaseTextureShift = 27;
 
-        public static uint EncodeControl(int layer, bool hole) {
-            return ((uint)(layer & 0x1F) << BaseTextureShift) | (hole ? HoleBit : 0);
+        const int OverlayTextureShift = 22;
+        const int BlendShift = 14;
+
+        // baseLayer and overlay: texture indices (0-31), blend: the weight of the overlay (0-255)
+        public static uint EncodeControl(int baseLayer, int overlay, int blend, bool hole) {
+            return ((uint)(baseLayer & 0x1F) << BaseTextureShift) | ((uint)(overlay & 0x1F) << OverlayTextureShift)
+                | ((uint)(blend & 0xFF) << BlendShift) | (hole ? HoleBit : 0);
         }
 
         public static int ControlLayer(uint control) => (int)(control >> BaseTextureShift & 0x1F);
+        public static int ControlOverlay(uint control) => (int)(control >> OverlayTextureShift & 0x1F);
+        public static int ControlBlend(uint control) => (int)(control >> BlendShift & 0xFF);
+        // the stronger of the two layers
+        public static int ControlDominant(uint control) => ControlBlend(control) >= 128 ? ControlOverlay(control) : ControlLayer(control);
         public static bool ControlHole(uint control) => (control & HoleBit) != 0;
 
         // The control values (see EncodeControl) of an area, indexed [row, column] as the heights; zeros if never set.
@@ -3071,14 +3100,12 @@ public static partial class GameEngine {
 
         // The layers painted by hand (see HeightmapState.Painted)
 
-        public const byte Unpainted = 255;
-
-        // The painted layers of an area, indexed [row, column] as the heights (Unpainted where nothing was painted)
-        public static byte[,] GetPainted(Node3D terrainObj, int xBase, int yBase, int width, int height) {
-            var res = new byte[height, width];
+        // The painted layers of an area, indexed [row, column] as the heights (PaintSample.Unpainted where nothing was painted)
+        public static PaintSample[,] GetPainted(Node3D terrainObj, int xBase, int yBase, int width, int height) {
+            var res = new PaintSample[height, width];
             if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Painted == null) {
                 for (int y = 0; y < height; y++) {
-                    for (int x = 0; x < width; x++) res[y, x] = Unpainted;
+                    for (int x = 0; x < width; x++) res[y, x] = PaintSample.Unpainted;
                 }
                 return res;
             }
@@ -3089,12 +3116,12 @@ public static partial class GameEngine {
         }
 
         // Writes the painted layers of an area; the conformed layers of the area are made again (TerrainConformer)
-        public static void SetPainted(Node3D terrainObj, int xBase, int yBase, byte[,] values) {
+        public static void SetPainted(Node3D terrainObj, int xBase, int yBase, PaintSample[,] values) {
             if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Heights == null) return;
             int height = values.GetLength(0), width = values.GetLength(1);
             if (width == 0 || height == 0) return;
             if (state.Painted == null) {
-                state.Painted = new byte[state.Heights.GetLength(0), state.Heights.GetLength(1)];
+                state.Painted = new PaintSample[state.Heights.GetLength(0), state.Heights.GetLength(1)];
                 FillUnpainted(state.Painted);
             }
             for (int y = 0; y < height; y++) {
@@ -3104,25 +3131,25 @@ public static partial class GameEngine {
         }
 
         // All the painted layers (a copy), null if nothing was painted
-        public static byte[,] GetAllPainted(Node3D terrainObj) {
+        public static PaintSample[,] GetAllPainted(Node3D terrainObj) {
             if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Painted == null) return null;
-            return (byte[,])state.Painted.Clone();
+            return (PaintSample[,])state.Painted.Clone();
         }
 
         // Replaces all the painted layers (null: nothing painted); ignored if the size isn't the one of the heightmap
-        public static void SetAllPainted(Node3D terrainObj, byte[,] values) {
+        public static void SetAllPainted(Node3D terrainObj, PaintSample[,] values) {
             if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state) || state.Heights == null) return;
             if (values != null && (values.GetLength(0) != state.Heights.GetLength(0) || values.GetLength(1) != state.Heights.GetLength(1))) {
                 LogWarning("The painted terrain layers don't match the size of the heightmap and were discarded.");
                 values = null;
             }
-            state.Painted = values == null ? null : (byte[,])values.Clone();
+            state.Painted = values == null ? null : (PaintSample[,])values.Clone();
             if (state.Display != null) state.BaseReplaced = true;
         }
 
-        static void FillUnpainted(byte[,] values) {
+        static void FillUnpainted(PaintSample[,] values) {
             for (int y = 0; y < values.GetLength(0); y++) {
-                for (int x = 0; x < values.GetLength(1); x++) values[y, x] = Unpainted;
+                for (int x = 0; x < values.GetLength(1); x++) values[y, x] = PaintSample.Unpainted;
             }
         }
 
@@ -3190,21 +3217,38 @@ public static partial class GameEngine {
                 return;
             }
             if (state.BrushDecal == null || !GodotObject.IsInstanceValid(state.BrushDecal)) {
+                state.BrushDecal = new Decal { Name = "BrushCircle", TextureAlbedo = BrushTexture(state.BrushImage), CullMask = (uint)terrain.RenderLayers };
+                terrain.AddChild(state.BrushDecal);
+            }
+            state.BrushDecal.Visible = true;
+            state.BrushDecal.Size = new Godot.Vector3(radius * 2, System.Math.Max(100, radius * 4), radius * 2);
+            state.BrushDecal.GlobalPosition = Vector3.EncodePosition(center);
+        }
+
+        // The image of the brush decal (rows along the program's Z, -z first), null for a plain disc
+        public static void SetBrushImage(Node3D terrainObj, Image image) {
+            if (terrainObj == null || !heightmaps.TryGetValue(terrainObj, out var state)) return;
+            state.BrushImage = image;
+            if (state.BrushDecal != null && GodotObject.IsInstanceValid(state.BrushDecal)) state.BrushDecal.TextureAlbedo = BrushTexture(image);
+        }
+
+        static ImageTexture BrushTexture(Image source) {
+            Image image;
+            if (source != null) {
+                image = (Image)source.Duplicate();
+                image.FlipY(); // the top of a decal's texture is Godot's -z, the program's +z
+            } else {
                 const int size = 128;
-                var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+                image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
                 for (int y = 0; y < size; y++) {
                     for (int x = 0; x < size; x++) {
                         var d = new Godot.Vector2(x + 0.5f - size * 0.5f, y + 0.5f - size * 0.5f).Length() / (size * 0.5f);
                         image.SetPixel(x, y, d > 1 ? new Godot.Color(0, 0, 0, 0) : d > 0.95f ? new Godot.Color(1, 1, 1, 0.9f) : new Godot.Color(1, 0, 0, 0.25f));
                     }
                 }
-                image.GenerateMipmaps();
-                state.BrushDecal = new Decal { Name = "BrushCircle", TextureAlbedo = ImageTexture.CreateFromImage(image), CullMask = (uint)terrain.RenderLayers };
-                terrain.AddChild(state.BrushDecal);
             }
-            state.BrushDecal.Visible = true;
-            state.BrushDecal.Size = new Godot.Vector3(radius * 2, System.Math.Max(100, radius * 4), radius * 2);
-            state.BrushDecal.GlobalPosition = Vector3.EncodePosition(center);
+            image.GenerateMipmaps();
+            return ImageTexture.CreateFromImage(image);
         }
 
         // Switches the conformed terrain on (a copy of the base, which TerrainConformer stamps) or off (the base is drawn).
