@@ -35,6 +35,7 @@ public class BuildingSideGenerator : IObjectWithState {
     }
     Side side;
     bool deleted = false;
+    int cellFloorOffset; //1 when the side has a ground floor (the upper floors' cell floors start from 1)
 
     CityElements.Types.Runtime.Buildings.BuildingType.Side curType;
     RC.VariableContainer variableContainer;
@@ -72,6 +73,21 @@ public class BuildingSideGenerator : IObjectWithState {
         public Bounds bounds;
         public Dictionary<int, List<List<Matrix4x4>>> instances;
         public bool hasAlwaysDraws;
+        //the grid of the facade, only for the side types with exportCells (see BuildingSideSettings), else null:
+        //the cells are placed from origin (the low end of the facade's start) along right, and up
+        public List<Cell> cells;
+        public Vector3 origin, right;
+        public float length;
+    }
+
+    //a block of a facade, in the facade's frame: x along it (from origin, along right), y up from origin
+    public struct Cell {
+        public int floor; //from the bottom: the ground floor is 0 when the side has one, the upper floors follow
+        public string part; //"upper" or, for the ground floor, "bottom" (the base on sloped ground), "middle" or "top"
+        public int slice; //the index of the first slice of the block along the floor
+        public int count; //the number of identical slices merged into this block
+        public int block; //the index of the block in the side's blockDict
+        public float x, y, width, height;
     }
 
     public BuildingSideGenerator(Building building, ObjectState state, Side side, bool outline = false) {
@@ -306,12 +322,17 @@ public class BuildingSideGenerator : IObjectWithState {
 
     void CreateSlice(int blockHash, float width, float curLength, float yPos, float floorHeight,
         Vector3 floorpos, Vector3 buildingPos, Quaternion buildingRot, Vector3 floorScale, Facade facade, int yIndex, bool flatGround,
-        bool bottom = false, bool bottomOnly = false, float yPos2 = 0, int xMult = 1, float fixAdd = 0) {
+        bool bottom = false, bool bottomOnly = false, float yPos2 = 0, int xMult = 1, float fixAdd = 0, string part = "upper", int slice = 0) {
 
         var block = GetBlockFromDict(blockHash);
         var relAdd = GameEngine.Vector3.Scale(new Vector3(curLength, yPos + fixAdd, 0) + floorpos, floorScale);
         var trueAdd = buildingRot * relAdd;
         var scale = GameEngine.Vector3.Scale(new Vector3(width, floorHeight, 1), floorScale);
+        facade.cells?.Add(new Cell {
+            floor = yIndex < 0 ? 0 : yIndex + cellFloorOffset, part = part, slice = slice, count = xMult,
+            block = System.Math.Min(blockHash, state.Array<ObjectState>("blockDict").Length - 1),
+            x = relAdd[0], y = relAdd[1], width = scale[0], height = scale[1]
+        });
         var frontType = block.Str("type");
         if (frontType == "texture") {
             if (yIndex == -1 && !flatGround) {
@@ -374,7 +395,7 @@ public class BuildingSideGenerator : IObjectWithState {
             if (drawBlock) {
                 if (s.Float("Width") <= 0) return;
                 var xMult = ii - startI + 1;
-                CreateSlice(s.Int("block"), s.Float("Width") * xMult, curLength0, yPos, floor.Float("height") * heightMult, floorpos, buildingPos, buildingRot, info.floorScale, facade, yIndex, false, false, false, 0, xMult);
+                CreateSlice(s.Int("block"), s.Float("Width") * xMult, curLength0, yPos, floor.Float("height") * heightMult, floorpos, buildingPos, buildingRot, info.floorScale, facade, yIndex, false, false, false, 0, xMult, slice: startI);
                 startI = ii + 1;
                 curLength0 = curLength + s.Float("Width");
             }
@@ -433,7 +454,7 @@ public class BuildingSideGenerator : IObjectWithState {
                     //next slice is different, draw the identical ones so far in one quad
                     if (drawBlock) {
                         var xMult = ii - startI + 1;
-                        CreateSlice(s.Int("top"), s.Float("Width") * xMult, curLength0, hI_0.yBottom, hTop, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false, true, true, hI2.yBottom, xMult, fixAdd);
+                        CreateSlice(s.Int("top"), s.Float("Width") * xMult, curLength0, hI_0.yBottom, hTop, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false, true, true, hI2.yBottom, xMult, fixAdd, "top", startI);
                         startI = ii + 1;
                         curLength0 = curLength + s.Float("Width");
                         hI_0 = hI2;
@@ -443,7 +464,7 @@ public class BuildingSideGenerator : IObjectWithState {
             } else {
                 //bottom
                 if (hBottom > GeometryHelper.epsilon)
-                    CreateSlice(s.Int("bottom"), s.Float("Width"), curLength, hI.yBottom, hBottom, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false, true, false, hI2.yBottom);
+                    CreateSlice(s.Int("bottom"), s.Float("Width"), curLength, hI.yBottom, hBottom, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false, true, false, hI2.yBottom, part: "bottom", slice: ii);
                 if (Mathf.Abs(groundStart - groundEnd) < GeometryHelper.epsilon) {
                     //middle and top, merge repetitions
                     var drawBlock = false;
@@ -458,19 +479,19 @@ public class BuildingSideGenerator : IObjectWithState {
                     if (drawBlock) {
                         var xMult = ii - startI + 1;
                         //middle
-                        CreateSlice(s.Int("middle"), s.Float("Width") * xMult, curLength0, hI.yMid, realFloorHeight, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, true, false, false, 0, xMult);
+                        CreateSlice(s.Int("middle"), s.Float("Width") * xMult, curLength0, hI.yMid, realFloorHeight, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, true, false, false, 0, xMult, part: "middle", slice: startI);
                         //top
                         if (hTop > GeometryHelper.epsilon)
-                            CreateSlice(s.Int("top"), s.Float("Width") * xMult, curLength0, hI.yTop, hTop, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, true, false, false, 0, xMult);
+                            CreateSlice(s.Int("top"), s.Float("Width") * xMult, curLength0, hI.yTop, hTop, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, true, false, false, 0, xMult, part: "top", slice: startI);
                         startI = ii + 1;
                         curLength0 = curLength + s.Float("Width");
                     }
                 } else {
                     //middle
-                    CreateSlice(s.Int("middle"), s.Float("Width"), curLength, hI.yMid, realFloorHeight, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false);
+                    CreateSlice(s.Int("middle"), s.Float("Width"), curLength, hI.yMid, realFloorHeight, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false, part: "middle", slice: ii);
                     //top
                     if (hTop > GeometryHelper.epsilon)
-                        CreateSlice(s.Int("top"), s.Float("Width"), curLength, hI.yTop, hTop, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false);
+                        CreateSlice(s.Int("top"), s.Float("Width"), curLength, hI.yTop, hTop, floorpos, buildingPos, buildingRot, info.floorScale, facade, -1, false, part: "top", slice: ii);
                 }
             }
             curLength += s.Float("Width");
@@ -564,6 +585,13 @@ public class BuildingSideGenerator : IObjectWithState {
         var rawForward = -GameEngine.Vector3.Cross(endPosFlat - p0, GameEngine.Vector3.up);
         facade.forward = GameEngine.Vector3.Normalize(rawForward);
         facade.instances = new Dictionary<int, List<List<Matrix4x4>>>();
+        if (curType != null && curType.typeData.settings.exportCells) {
+            facade.cells = new List<Cell>();
+            facade.origin = buildingPos;
+            facade.right = GameEngine.Vector3.Normalize(endPosFlat - p0);
+            facade.length = sideLength;
+        }
+        cellFloorOffset = state.Bool("hasGroundFloor") ? 1 : 0;
         facades.Add(facade);
         tempParamMeshes.Clear();
 

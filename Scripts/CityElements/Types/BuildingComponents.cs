@@ -142,6 +142,7 @@ namespace CityElements.Types.Buildings {
     //Building Side
     public class BuildingSideSettings {
         public string[] blockTypes;
+        public bool exportCells; //export the grid of each facade (Facade.cells: the floor, slice and block of each cell)
     }
 
     public class BuildingSideType : ITypeWithUI {

@@ -494,6 +494,16 @@ namespace CityEncoder {
                     }
                 }
             }
+            if (facade.cells != null) {
+                res.cells = facade.cells.ConvertAll(c => new IO.ExportedCity.FacadeCell {
+                    floor = c.floor, part = c.part, slice = c.slice, count = c.count, block = c.block,
+                    x = c.x, y = c.y, width = c.width, height = c.height
+                }).ToArray();
+                res.b64v3_origin = GetEncodedVector3(facade.origin);
+                res.b64v3_right = GetEncodedVector3(facade.right);
+                res.b64v3_normal = GetEncodedVector3(facade.forward);
+                res.length = facade.length;
+            }
             return res;
         }
 

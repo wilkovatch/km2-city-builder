@@ -93,6 +93,29 @@ namespace IO.ExportedCity {
     [System.Serializable]
     public class Facade {
         public Dictionary<int, string[][]> b64f_instances; //int, List<List<Matrix4x4>> /*float[][][]*/ 
+        //the grid of the facade, only for the side types with exportCells (omitted otherwise): the cells are placed from
+        //origin (the low end of the facade's start) along right (unit vector, horizontal) and up; normal faces outwards
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public FacadeCell[] cells;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string b64v3_origin; //Vector3
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string b64v3_right; //Vector3
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string b64v3_normal; //Vector3
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public float? length; //horizontal, along right
+    }
+
+    //a block of a facade (BuildingSideGenerator.Cell): x, y, width, height in the facade's frame
+    [System.Serializable]
+    public class FacadeCell {
+        public int floor; //from the bottom: the ground floor is 0 when the side has one, the upper floors follow
+        public string part; //"upper" or, for the ground floor, "bottom" (the base on sloped ground), "middle" or "top"
+        public int slice; //the index of the first slice of the block along the floor
+        public int count; //identical slices merged into the block
+        public int block; //the index of the block in the side's blockDict (data.fields.blockDict)
+        public float x, y, width, height;
     }
 
     [System.Serializable]

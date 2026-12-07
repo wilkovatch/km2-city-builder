@@ -82,10 +82,12 @@ Same format as for other elements (see [Parameters and UI](Parameters-and-UI)), 
 ## `side_settings.json`
 
 ```json
-{ "blockTypes": ["empty", "texture", "sliver"] }
+{ "blockTypes": ["empty", "texture", "sliver"], "exportCells": false }
 ```
 
 `blockTypes` lists the block types that can be chosen for the blocks of this side.
+
+`exportCells` (default `false`) exports the grid of each facade with the city: its frame and one entry per block, with its floor, its slice and its index in the block dictionary (see [Input and Output](Input-and-Output#export-format-ioexportedcity-ioexportedcitycs-and-cityencoderjson_export)). Exporters that need the structure of the facades use it, e.g. a game that opens doors or breaks buildings block by block; without it the export JSON stays as it was.
 
 ## Block types
 
