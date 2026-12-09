@@ -12,6 +12,9 @@ public partial class TerrainAnchor : Scriptable, IAnchorable {
     public Vector3 insideDirection;
     public bool customElementsOnly = false; //only for the points of the custom elements (e.g. across a road end): not for terrain patches and building lines
     public bool roadEnd = false; //the end of a road: customElementsOnly, and only for the types with roadEndAnchors (see TerrainAnchorLineManager)
+    //where the anchor is: the manager of its road or intersection, the anchor line and the index in it (-1 for the road ends)
+    public TerrainAnchorLineManager manager;
+    public int line = -1, slot = -1;
     bool moveable = false;
     bool deleted = false;
 

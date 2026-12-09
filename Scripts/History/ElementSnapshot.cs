@@ -106,6 +106,19 @@ namespace History {
             return elem;
         }
 
+        //an anchor replaced by a change of its road or intersection that the point has not followed yet (it will in the
+        //same update, see Operations.Anchors.FollowReplaced)
+        static bool IsReplaced(IAnchorable anchor) {
+            return anchor is TerrainAnchor terrainAnchor && TerrainAnchorLineManager.TryGetReplaced(terrainAnchor, out _);
+        }
+
+        //the road or intersection of the anchor and its index among their anchors: for a replaced anchor, where it was
+        //(undoing the change restores that layout)
+        static (object owner, int index) AnchorPlace(TerrainAnchor anchor) {
+            if (TerrainAnchorLineManager.TryGetReplaced(anchor, out var replacement)) return (replacement.manager.parentObj, replacement.index);
+            return Operations.Anchors.GetOwner(anchor);
+        }
+
         //the id is not set, since the encoder assigns it after the points this one depends on
         public static IO.SavedCity.TerrainPoint CaptureTerrainPoint(TerrainPoint p, System.Func<Road, int> roadId,
             System.Func<Intersection, int> intersectionId, System.Func<TerrainPoint, int> pointId) {
@@ -128,8 +141,7 @@ namespace History {
                         newElem.elementType = IO.SavedCity.LinkElementType.Intersection;
                         newElem.elementId = id;
                     }
-                } else if (!GO.IsNull(p.anchor) && !p.anchor.IsDeleted()) {
-                    Node3D parent = null;
+                } else if (IsReplaced(p.anchor) || (!GO.IsNull(p.anchor) && !p.anchor.IsDeleted())) {
                     TerrainAnchor realAnchor = null;
                     TerrainPoint realPoint1 = null, realPoint2 = null, masterPoint = null;
                     if (p.anchor is PointAnchor fixedPoint) {
@@ -138,13 +150,11 @@ namespace History {
                     } else if (p.anchor is ColumnAnchor column) {
                         newElem.linkType = IO.SavedCity.LinkType.Column;
                         masterPoint = column.master;
-                    } else if (p.anchor is TerrainAnchor terrainAnchor && !GO.IsNull(terrainAnchor)) {
+                    } else if (p.anchor is TerrainAnchor terrainAnchor) {
                         newElem.linkType = IO.SavedCity.LinkType.Point;
-                        parent = GO.GetParent(terrainAnchor.GetObject());
                         realAnchor = terrainAnchor;
                     } else if (p.anchor is LineAnchor lineAnchor && lineAnchor != null) {
                         newElem.linkType = IO.SavedCity.LinkType.Line;
-                        parent = GO.GetParent(lineAnchor.start);
                         realAnchor = GS.FindRecursive<TerrainAnchor>(lineAnchor.start);
                         if (realAnchor == null) {
                             realPoint1 = GS.FindRecursive<TerrainPoint>(lineAnchor.start);
@@ -152,11 +162,9 @@ namespace History {
                         }
                         newElem.percent = lineAnchor.percent;
                     }
-                    if (realAnchor != null && parent != null) {
-                        var road = GS.Cast<Road>(parent);
-                        var intersection = GS.FindRecursive<Intersection.IntersectionComponent>(parent);
-                        if (road != null) {
-                            var idx = road.anchorManager.GetTerrainAnchors().IndexOf(realAnchor);
+                    if (realAnchor != null) {
+                        var (owner, idx) = AnchorPlace(realAnchor);
+                        if (owner is Road road) {
                             var mIdx = roadId(road);
                             if (idx >= 0 && mIdx >= 0) {
                                 newElem.anchorIndex = idx;
@@ -165,9 +173,8 @@ namespace History {
                             } else {
                                 newElem.linkType = IO.SavedCity.LinkType.None;
                             }
-                        } else if (intersection != null) {
-                            var idx = intersection.intersection.anchorManager.GetTerrainAnchors().IndexOf(realAnchor);
-                            var mIdx = intersectionId(intersection.intersection);
+                        } else if (owner is Intersection intersection) {
+                            var mIdx = intersectionId(intersection);
                             if (idx >= 0 && mIdx >= 0) {
                                 newElem.anchorIndex = idx;
                                 newElem.elementId = mIdx;

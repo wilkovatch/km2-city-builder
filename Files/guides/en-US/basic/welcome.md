@@ -19,7 +19,7 @@ This guide covers what is the same for every core. Once a core is installed, loo
 5. Add the buildings.
 6. Save, then export the city for the game.
 
-> Try to finish the road network before adding terrain. Changing how the roads connect later can detach the terrain from them, and you may have to recreate those patches.
+> Terrain and buildings placed along a road follow its edges when you reshape, connect, split or merge it, or add roads to its intersections. A point only comes off when the edge moves more than a few meters away from it, for example when the road type changes its width.
 
 ## Using this guide
 

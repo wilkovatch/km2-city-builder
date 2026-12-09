@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Godot;
 using GO = GameEngine.GameObject;
 using GS = GameEngine.Scriptable;
 
@@ -99,6 +100,193 @@ namespace Operations {
         //the block, ending with the anchor itself), as followed when adding points between two anchors
         public static List<TerrainAnchor> GetLoop(TerrainAnchor from, TerrainAnchor to = null, bool invert = false) {
             return from.GetPointListTo(to ?? from, invert);
+        }
+
+        //Following replaced anchors
+
+        //the points of an element in order, where two points next to each other on a line of anchors keep the anchors
+        //between them (see FollowReplaced)
+        struct Sequence {
+            public IGroundable element;
+            public List<TerrainPoint> points; //as they were before following
+            public bool closed;
+            public System.Func<List<TerrainPoint>> current;
+            public System.Func<TerrainAnchor, int, TerrainPoint> insert; //adds a point on the anchor at the index
+        }
+
+        //where the anchor of a point was before the replacement (the anchor line of its road or intersection and its index in it)
+        struct Place {
+            public TerrainAnchorLineManager manager;
+            public int line, slot;
+            public bool replaced;
+        }
+
+        //The points on the anchors replaced by the last rebuilds of the roads and intersections (and by splits and merges)
+        //follow the anchors they became (see TerrainAnchorLineManager.Replacement and HandOff). Two points next to each
+        //other in a patch perimeter or in a building line or outline, on anchors next to each other on an anchor line,
+        //stay so: the anchors between them along the chain get points too, and a point on the same anchor as the one
+        //before it is removed. During an undo or redo the points only follow (the step restores the ones it changed),
+        //and nothing changes while loading. Returns true if any point changed.
+        public static bool FollowReplaced(ElementManager manager) {
+            TerrainAnchorLineManager.ResolveHandOffs();
+            var (replaced, nodes) = TerrainAnchorLineManager.GetReplaced();
+            if (replaced == null) return false;
+            var changed = false;
+            try {
+                if (!History.UndoManager.IsLoading) {
+                    var refill = !History.UndoManager.IsApplying;
+                    History.UndoManager.RecordDerived(() => changed = Follow(manager, replaced, nodes, refill));
+                }
+            } finally {
+                TerrainAnchorLineManager.ClearReplaced();
+            }
+            return changed;
+        }
+
+        static bool Follow(ElementManager manager, Dictionary<TerrainAnchor, TerrainAnchorLineManager.Replacement> replaced,
+            Dictionary<Node3D, TerrainAnchor> nodes, bool refill) {
+
+            var sequences = new List<Sequence>();
+            var places = new Dictionary<TerrainPoint, Place?>();
+            if (refill) {
+                foreach (var seq in GetSequences(manager)) {
+                    var affected = false;
+                    foreach (var p in seq.points) {
+                        if (!places.TryGetValue(p, out var place)) places[p] = place = OldPlace(p, replaced);
+                        affected |= place?.replaced == true;
+                    }
+                    if (affected) sequences.Add(seq);
+                }
+            }
+            var changed = false;
+            foreach (var point in manager.GetTerrainPoints()) changed |= Retarget(point, replaced, nodes);
+            foreach (var seq in sequences) changed |= Refill(seq, places);
+            return changed;
+        }
+
+        static List<Sequence> GetSequences(ElementManager manager) {
+            var res = new List<Sequence>();
+            foreach (var patch in manager.patches) {
+                if (patch.IsDeleted()) continue;
+                res.Add(new Sequence {
+                    element = patch, points = patch.GetPerimeterPointsComponents(), closed = true, current = patch.GetPerimeterPointsComponents,
+                    insert = (anchor, index) => patch.AddPerimeterPoint(anchor.GetObject(), anchor.GetPoint(), true, index)
+                });
+            }
+            foreach (var line in manager.buildings) {
+                if (line.IsDeleted()) continue;
+                res.Add(new Sequence {
+                    element = line, points = line.GetPointsComponents(), closed = line.IsLoop(), current = line.GetPointsComponents,
+                    insert = (anchor, index) => line.AddPoint(anchor.GetObject(), anchor.GetPoint(), true, index)
+                });
+            }
+            foreach (var building in manager.polygonalBuildings) {
+                if (building.IsDeleted()) continue;
+                res.Add(new Sequence {
+                    element = building, points = building.GetPointsComponents(), closed = true, current = building.GetPointsComponents,
+                    insert = (anchor, index) => building.AddPoint(anchor.GetObject(), anchor.GetPoint(), true, index)
+                });
+            }
+            return res;
+        }
+
+        static Place? OldPlace(TerrainPoint point, Dictionary<TerrainAnchor, TerrainAnchorLineManager.Replacement> replaced) {
+            if (point.IsDeleted() || point.anchor is not TerrainAnchor anchor) return null;
+            if (replaced.TryGetValue(anchor, out var r)) return new Place { manager = r.manager, line = r.line, slot = r.slot, replaced = true };
+            if (GO.IsNull(anchor) || anchor.IsDeleted() || anchor.manager == null || anchor.slot < 0) return null;
+            return new Place { manager = anchor.manager, line = anchor.line, slot = anchor.slot };
+        }
+
+        //the anchor the replacements lead to (null if one of them has none)
+        static TerrainAnchor Resolve(TerrainAnchor anchor, Dictionary<TerrainAnchor, TerrainAnchorLineManager.Replacement> replaced) {
+            for (int i = 0; anchor != null && i < 64 && replaced.TryGetValue(anchor, out var r); i++) anchor = r.to;
+            return anchor == null || GO.IsNull(anchor) || anchor.IsDeleted() ? null : anchor;
+        }
+
+        static bool Retarget(TerrainPoint point, Dictionary<TerrainAnchor, TerrainAnchorLineManager.Replacement> replaced,
+            Dictionary<Node3D, TerrainAnchor> nodes) {
+
+            if (point.IsDeleted()) return false;
+            if (point.anchor is TerrainAnchor anchor) {
+                if (!replaced.ContainsKey(anchor)) return false;
+                History.UndoManager.Touch(point);
+                point.SetAnchor(Resolve(anchor, replaced));
+                return true;
+            }
+            if (point.anchor is LineAnchor line) {
+                TerrainAnchor start = null, end = null;
+                var startReplaced = line.start != null && nodes.TryGetValue(line.start, out start);
+                var endReplaced = line.end != null && nodes.TryGetValue(line.end, out end);
+                if (!startReplaced && !endReplaced) return false;
+                History.UndoManager.Touch(point);
+                start = startReplaced ? Resolve(start, replaced) : GS.FindRecursive<TerrainAnchor>(line.start);
+                if (start == null && endReplaced) start = Resolve(end, replaced);
+                point.SetAnchor(SegmentAnchor(start, point.GetPoint()));
+                return true;
+            }
+            return false;
+        }
+
+        //the closest of the segments from the anchor to the next one and from the previous one to it
+        static IAnchorable SegmentAnchor(TerrainAnchor anchor, Vector3 position) {
+            if (anchor == null) return null;
+            TerrainAnchor from = null, to = null;
+            var best = float.MaxValue;
+            void Try(TerrainAnchor a, TerrainAnchor b) {
+                if (GO.IsNull(a) || GO.IsNull(b) || a.IsDeleted() || b.IsDeleted()) return;
+                var d = GeometryHelper.ClosestPoint(position, a.GetPoint(), b.GetPoint()).DistanceSquaredTo(position);
+                if (d < best) {
+                    best = d;
+                    from = a;
+                    to = b;
+                }
+            }
+            Try(anchor, anchor.next);
+            Try(anchor.prev, anchor);
+            return from == null ? null : new LineAnchor(from.GetObject(), to.GetObject(), position);
+        }
+
+        const int MaxFilledAnchors = 512;
+
+        static bool Refill(Sequence seq, Dictionary<TerrainPoint, Place?> places) {
+            var points = seq.points;
+            var n = points.Count;
+            if (n < 2) return false;
+            var changed = false;
+            //from the last pair, so that what was added to the pairs after a point is never between it and the next one
+            var pairs = seq.closed && n > 2 ? n : n - 1;
+            for (int i = pairs - 1; i >= 0; i--) {
+                var a = points[i];
+                var b = points[(i + 1) % n];
+                if (a == b || a.IsDeleted() || b.IsDeleted()) continue;
+                places.TryGetValue(a, out var placeA);
+                places.TryGetValue(b, out var placeB);
+                if (placeA == null || placeB == null || !(placeA.Value.replaced || placeB.Value.replaced)) continue;
+                if (a.anchor is not TerrainAnchor anchorA || b.anchor is not TerrainAnchor anchorB) continue;
+                if (anchorA == anchorB) {
+                    //two points on the same anchor: the one shared with fewer elements goes
+                    var removed = b.GetLinks().Count > a.GetLinks().Count ? a : b;
+                    changed |= removed.DeleteManual(seq.element);
+                    continue;
+                }
+                var wereNext = placeA.Value.manager == placeB.Value.manager && placeA.Value.line == placeB.Value.line
+                    && System.Math.Abs(placeA.Value.slot - placeB.Value.slot) == 1;
+                if (!wereNext) continue;
+                //along the chain, also across elements (e.g. through the seamless intersection of a split road)
+                var current = seq.current();
+                var between = AddTerrainPointToSequence.ConnectedAnchors(current, anchorA, anchorB);
+                if (between.Count < 2 || between[^1] != anchorB || between.Count > MaxFilledAnchors) continue;
+                var index = current.IndexOf(a) + 1;
+                if (index <= 0) continue;
+                for (int s = 0; s < between.Count - 1; s++) {
+                    var added = seq.insert(between[s], index);
+                    if (added == null) continue;
+                    added.CopyStateFrom(a);
+                    index++;
+                    changed = true;
+                }
+            }
+            return changed;
         }
 
         //the link from the anchor to the next one (null at the end of a chain)

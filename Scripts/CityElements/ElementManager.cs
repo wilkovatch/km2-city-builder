@@ -70,6 +70,7 @@ public partial class ElementManager : Scriptable {
     readonly List<PolygonalBuilding> interactivePolygons = new();
     readonly List<CustomElement> interactiveCustomElements = new();
     readonly List<TerrainPoint> interactivePoints = new();
+    readonly HashSet<TerrainPoint> interactiveDraggedPoints = new();
     internal (int patches, int buildings, int customElements) lastInteractiveDependencyVisits;
     (int roads, int intersections, int patches, int buildings, int customElements) interactiveMembership;
     bool interactiveRoadEdit, deferredRoadSurfacesChanged;
@@ -592,6 +593,7 @@ public partial class ElementManager : Scriptable {
         foreach (var junction in junctions) foreach (var road in junction.roads) selectedRoads.Add(road);
         interactiveRoads.AddRange(selectedRoads);
         interactiveIntersections.AddRange(junctions);
+        interactiveDraggedPoints.UnionWith(draggedPoints);
         CollectInteractiveDependents(draggedPoints);
         //A pending full-city projection pass may have started before this drag. Its other targets still need the
         //synchronized release update even if the drag itself ends without moving a road.
@@ -675,6 +677,18 @@ public partial class ElementManager : Scriptable {
         interactivePolygons.Clear();
         interactiveCustomElements.Clear();
         interactivePoints.Clear();
+        interactiveDraggedPoints.Clear();
+    }
+
+    //the points following replaced anchors were added to or removed from their elements (see Operations.Anchors.FollowReplaced)
+    void RefreshInteractiveDependents() {
+        interactivePatches.Clear();
+        interactiveBuildings.Clear();
+        interactivePolygons.Clear();
+        interactiveCustomElements.Clear();
+        interactivePoints.Clear();
+        interactiveDraggedPoints.RemoveWhere(p => p.IsDeleted());
+        CollectInteractiveDependents(interactiveDraggedPoints);
     }
 
     internal bool ProcessInteractiveRoadEdit() {
@@ -695,6 +709,7 @@ public partial class ElementManager : Scriptable {
         }
         worldChanged = false;
         var counts = UpdateRoadNetwork(interactiveRoads, interactiveIntersections);
+        if (Operations.Anchors.FollowReplaced(this)) RefreshInteractiveDependents();
         foreach (var point in interactivePoints) point.UpdatePosition();
         var patchesRebuilt = 0;
         foreach (var patch in interactivePatches) patchesRebuilt += patch.UpdatePatch();
@@ -796,6 +811,7 @@ public partial class ElementManager : Scriptable {
         PropagateCityProperties();
 
         var (roadsRebuilt, intersectionsRebuilt) = UpdateRoadNetwork(roads, intersections, true);
+        Operations.Anchors.FollowReplaced(this); //the points on the anchors that the roads and intersections replaced
         var patchesRebuilt = 0;
         foreach (var patch in patches) {
             patchesRebuilt += patch.UpdatePatch();

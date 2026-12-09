@@ -354,6 +354,7 @@ namespace History {
         public static string GroupLabel => groupLabel;
         public static bool IsBusy => busy > 0 || applying || depth > 0;
         public static bool IsLoading => loading;
+        public static bool IsApplying => applying; //an undo or redo is restoring the elements
 
         static bool Recording => current != null && !applying && suppressed == 0 && !loading;
 

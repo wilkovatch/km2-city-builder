@@ -482,6 +482,8 @@ public static class RoadMerger {
             keep.instanceState.SetInt("segments", keep.GetStateSegments() + other.GetStateSegments());
         }
 
+        //the terrain points on the anchors of the two roads and of the intersection go to the closest anchors of the merged road
+        TerrainAnchorLineManager.HandOff(new[] { keep.anchorManager, other.anchorManager, joint.anchorManager }, keep);
         Operations.Intersections.Delete(joint); //detaches both roads
         if (far != null) {
             var idx = far.roads.IndexOf(other);
@@ -504,7 +506,7 @@ public static class RoadMerger {
             SplineCurveOperations.Apply(new[] { (keep, plan.custom) }, originalHandles);
             other.points.Clear();
         } else keep.RestorePoints(plan.positions, plan.rotations);
-        //the anchors of the road are recreated, so the terrain points anchored to it stay in place
+        //the anchors of the road are recreated (see HandOff above)
         keep.anchorManager.Invalidate();
         other.Delete();
         manager.worldChanged = true;

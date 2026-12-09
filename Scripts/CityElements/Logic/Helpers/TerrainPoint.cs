@@ -18,6 +18,7 @@ public partial class TerrainPoint : PhysicsScriptable {
     Vector3 oldScale = Vector3.One; //the scale of the handle at the last update (scalable points of the custom elements)
     bool isMoveable = false;
     bool detachable = false; //moved anyway when on a fixed anchor, which it then leaves (the points of the custom elements)
+    bool moveableSet, detachableSet; //as last given to SetMoveable
     bool big = false;
     public bool dividing = false;
     List<IGroundable> links = new List<IGroundable>();
@@ -317,8 +318,26 @@ public partial class TerrainPoint : PhysicsScriptable {
     //detachable: a point on a fixed anchor can be moved too, leaving the anchor
     public void SetMoveable(bool moveable, bool detachable = false) {
         InvalidateCustomElementState();
+        moveableSet = moveable;
+        detachableSet = detachable;
         this.detachable = moveable && detachable;
         GO.SetLayer(GetObject(), moveable && (isMoveable || this.detachable) ? 8 : 10);
+    }
+
+    //attaches the point to another anchor (null: none), which it moves to at the next update
+    internal void SetAnchor(IAnchorable newAnchor) {
+        if (deleted) return;
+        anchor = newAnchor;
+        SetupAnchorMode();
+        SetMoveable(moveableSet, detachableSet); //the layer depends on the anchor
+    }
+
+    //shown, selected and moveable as the other point (a point added to an element next to it)
+    internal void CopyStateFrom(TerrainPoint other) {
+        if (deleted || other == null || other.deleted) return;
+        SetActive(GO.GetEnabled(other.GetObject()));
+        Select(other.selected);
+        SetMoveable(other.moveableSet, other.detachableSet);
     }
 
     public bool IsProjectedToGround() {

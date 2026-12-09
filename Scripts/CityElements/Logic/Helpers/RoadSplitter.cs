@@ -427,7 +427,9 @@ public static class RoadSplitter {
         road.endIntersection = intersection;
         newRoad.startIntersection = intersection;
 
-        //the anchors of the road are recreated (not moved along the shorter road), so the terrain points anchored to it stay in place
+        //the anchors of the road are recreated (not moved along the shorter road): the terrain points on them go to the
+        //closest anchors of the two parts and of the intersection
+        TerrainAnchorLineManager.HandOff(new[] { road.anchorManager }, road, newRoad, intersection);
         road.anchorManager.Invalidate();
         if (split.firstPart != null) {
             split.firstPart.road = road;
