@@ -98,7 +98,7 @@ public partial class CustomElementGenerator : PhysicsScriptable {
                 phIndices.Add(mesh.triangles.ConvertAll(i => i + phOffset).ToArray());
                 var phTexture = mesh.texture == null ? "" : MaterialManager.GetTextureName(state, mesh.texture);
                 phMaterials.Add(mesh.color.HasValue ? MaterialManager.GetHandleMaterial(mesh.color.Value)
-                    : MaterialManager.GetMaterial(string.IsNullOrEmpty(phTexture) ? "_TRANSPARENT_" : phTexture));
+                    : MaterialManager.GetMaterial(string.IsNullOrEmpty(phTexture) ? "_TRANSPARENT_" : phTexture, false, mesh.fileWrap));
                 continue;
             }
             if (mesh.pickOnly) {
@@ -117,7 +117,7 @@ public partial class CustomElementGenerator : PhysicsScriptable {
             textures.Add(texture);
             //a mesh without a texture or solid colour is not drawn
             materials.Add(mesh.color.HasValue ? MaterialManager.GetHandleMaterial(mesh.color.Value)
-                : MaterialManager.GetMaterial(string.IsNullOrEmpty(texture) ? "_TRANSPARENT_" : texture));
+                : MaterialManager.GetMaterial(string.IsNullOrEmpty(texture) ? "_TRANSPARENT_" : texture, false, mesh.fileWrap));
         }
         if (indices.Count == 0) {
             GameEngine.Mesh.Clear(m);

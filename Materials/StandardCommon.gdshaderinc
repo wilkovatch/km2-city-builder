@@ -16,9 +16,17 @@ uniform vec4 _Color : source_color = vec4(1.0);
 uniform float _Opacity : hint_range(0.0, 1.0) = 1.0;
 // Standard defaults (metallic workflow): smoothness 0.5, metallic 0.
 uniform float _Glossiness : hint_range(0.0, 1.0) = 0.5;
+// 1 on the axes (u, v) where the texture clamps instead of repeating, see MaterialManager.GetMaterial (fileWrap).
+uniform vec2 _ClampUV = vec2(0.0);
 
 vec4 standard_surface(vec2 uv) {
-	vec4 surface = texture(_MainTex, uv * _MainTex_ST.xy + _MainTex_ST.zw) * _Color;
+	vec2 st = uv * _MainTex_ST.xy + _MainTex_ST.zw;
+	if (_ClampUV != vec2(0.0)) {
+		// half a texel inside, so that the filtering of the repeating sampler doesn't blend in the opposite edge
+		vec2 halfTexel = 0.5 / vec2(textureSize(_MainTex, 0));
+		st = mix(st, clamp(st, halfTexel, 1.0 - halfTexel), _ClampUV);
+	}
+	vec4 surface = texture(_MainTex, st) * _Color;
 	surface.a *= _Opacity;
 	return surface;
 }

@@ -39,6 +39,10 @@ namespace CityEncoder {
                 materialLookup[m.Item2] = curI; //needed to get the index from the material for other objects
                 curI++;
             }
+            //a clamped copy of a material is the same material for the exporters
+            foreach (var (copy, material) in MaterialManager.GetInstance().GetClampedMaterials()) {
+                if (materialLookup.TryGetValue(material, out var index)) materialLookup[copy] = index;
+            }
 
             //Meshes (props and instances)
             var allMeshes = MeshManager.GetInstance().GetAllMeshes();

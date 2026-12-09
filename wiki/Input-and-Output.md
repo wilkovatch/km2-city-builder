@@ -121,7 +121,7 @@ Mesh material textures are checked beside the mesh (beside the material file for
 
 ### `TextureImporter` (`IO/Import/TextureImporter.cs`)
 
-`LoadTexture(path)` dispatches by extension: `tga`, `dds` (DXT1, DXT3, DXT5, and uncompressed RGB, RGBA or luminance with bit masks such as RGB565 and ARGB4444, base level only with generated mipmaps; loaded flipped, top row at v = 0, like the textures of the cores), `bmp` (uncompressed or bitfields) through the C# decoders in `TextureDecoder/Formats` (`TGA`, `DDS`, `BMP`, implementing the `TextureDecoder` interface), `jpg`/`png` through Godot, and the core's `customTextureFormats` through the Python server (`texture|<path>`). `FindTexture(nameWithoutExtension)` tries every supported extension in each search folder, in the order `tga, dds, bmp, jpg, jpeg, png`, then the custom formats. `FindMeshTexture(folder, filename, withoutExtension)` adds the nearby-folder priority and search-path fallback used by mesh materials.
+`LoadTexture(path)` dispatches by extension: `tga`, `dds` (DXT1, DXT3, DXT5, and uncompressed RGB, RGBA or luminance with bit masks such as RGB565 and ARGB4444, base level only with generated mipmaps; loaded flipped, top row at v = 0, like the textures of the cores), `bmp` (uncompressed or bitfields) through the C# decoders in `TextureDecoder/Formats` (`TGA`, `DDS`, `BMP`, implementing the `TextureDecoder` interface), `jpg`/`png` through Godot, and the core's `customTextureFormats` through the Python server (`texture|<path>`; `LoadTexture(path, out clamp)` also gives the axes where the file clamps). `FindTexture(nameWithoutExtension)` tries every supported extension in each search folder, in the order `tga, dds, bmp, jpg, jpeg, png`, then the custom formats. `FindMeshTexture(folder, filename, withoutExtension)` adds the nearby-folder priority and search-path fallback used by mesh materials.
 
 ### `BufferedBinaryReader` (`IO/BufferedBinaryReader.cs`)
 
@@ -132,6 +132,7 @@ A fast little-endian binary reader over a stream with an internal buffer (MIT li
 Caches one material per texture path.
 
 * `GetMaterial(name)` resolves the path, loads the texture and creates a `Standard` material with it; textures with an alpha channel get the cutout blend mode. A missing texture gives a magenta material named after the path, so it is still exported with its name.
+* `GetMaterial(name, absolute, fileWrap: true)`: for a texture whose file clamps (the flags of the [texture response](Core-Python-Integration#texture-response)), a copy of its material clamped on those axes (`_ClampUV` of the Standard shaders, half a texel inside the edges); the material itself otherwise. The copies are kept apart: `GetClampedMaterials` gives each with the material it copies, and the exporter treats them as that material.
 * Built-in names: `_TRANSPARENT_` (a translucent material used for invisible terrain patches and fallback meshes) and `_HANDLE_`.
 * `GetTextureName(state, entry)`: resolves an entry of a type's `textures` list: a built-in material name is used as is, anything else is the name of a state property containing the texture path.
 * `GetHandleMaterial(color)`: unlit colored material for handles and lines.

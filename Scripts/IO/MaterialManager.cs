@@ -14,6 +14,10 @@ public class MaterialManager {
     Dictionary<string, Material> materials = new Dictionary<string, Material>();
     //Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>(); TODO: In GameEngine
     Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>();
+    Dictionary<string, Vector2> textureClamps = new Dictionary<string, Vector2>(); //the axes where a texture file clamps
+    //the clamped copies of the materials of the textures whose file clamps (by texture path), and the material of each
+    Dictionary<string, Material> clampedMaterials = new Dictionary<string, Material>();
+    Dictionary<Material, Material> clampedBases = new Dictionary<Material, Material>();
     Dictionary<Color, Material> handleMaterials = new Dictionary<Color, Material>();
     Dictionary<Color, Material> drawnThroughLineMaterials = new Dictionary<Color, Material>();
     Dictionary<string, string> fullNames = new Dictionary<string, string>();
@@ -42,6 +46,13 @@ public class MaterialManager {
         return res;
     }
 
+    //the clamped copies of the materials (see GetMaterial), each with the material it copies: exported as that one
+    public (Material copy, Material material)[] GetClampedMaterials() {
+        var res = new List<(Material, Material)>();
+        foreach (var elem in clampedBases) res.Add((elem.Key, elem.Value));
+        return res.ToArray();
+    }
+
     public static Material GetHandleMaterial(Color color) {
         return GetInstance().GetHandleMaterial_instance(color);
     }
@@ -51,10 +62,13 @@ public class MaterialManager {
         return GetInstance().GetDrawnThroughLineMaterial_instance(color);
     }
 
-    public static Material GetMaterial(string name, bool absolute = false) {
+    //fileWrap: the texture repeats or clamps as its file says (a custom texture format can tell it, see TextureImporter),
+    //as the game does for some uses of its textures (e.g. the MM2 decals); otherwise it always repeats
+    public static Material GetMaterial(string name, bool absolute = false, bool fileWrap = false) {
         var fullName = name;
         if (!absolute && !IsBuiltInMaterial(name)) fullName = GetInstance().FindInFolders(fullName);
-        return GetInstance().GetMaterial_instance(fullName, name);
+        var mat = GetInstance().GetMaterial_instance(fullName, name);
+        return fileWrap ? GetInstance().GetClampedMaterial_instance(fullName, mat) : mat;
     }
 
     public static bool IsBuiltInMaterial(string name) {
@@ -125,6 +139,11 @@ public class MaterialManager {
             GO.Destroy(elem.Value);
         }
         materials.Clear();
+        foreach (var elem in clampedMaterials) {
+            GO.Destroy(elem.Value);
+        }
+        clampedMaterials.Clear();
+        clampedBases.Clear();
         /*foreach (var elem in sprites) { //TODO: in GameEngine
             Object.Destroy(elem.Value);
         }
@@ -133,6 +152,7 @@ public class MaterialManager {
             GO.Destroy(elem.Value);
         }
         textures.Clear();
+        textureClamps.Clear();
     }
 
     MaterialManager() {
@@ -145,8 +165,9 @@ public class MaterialManager {
         if (textures.TryGetValue(name, out tex)) {
             return tex;
         } else {
-            tex = TextureImporter.LoadTexture(name);
+            tex = TextureImporter.LoadTexture(name, out var clamp);
             textures[name] = tex;
+            textureClamps[name] = clamp;
             return tex;
         }
     }
@@ -252,6 +273,17 @@ public class MaterialManager {
         }
         return null;
     }*/
+
+    //a copy of the material of a texture whose file clamps on some axis, clamped on them (the material itself otherwise)
+    Material GetClampedMaterial_instance(string name, Material mat) {
+        if (name == null || !textureClamps.TryGetValue(name, out var clamp) || clamp == Vector2.Zero) return mat;
+        if (clampedMaterials.TryGetValue(name, out var clamped)) return clamped;
+        clamped = (Material)mat.Duplicate();
+        clamped.SetShaderParameter("_ClampUV", clamp);
+        clampedMaterials[name] = clamped;
+        clampedBases[clamped] = mat;
+        return clamped;
+    }
 
     Material GetHandleMaterial_instance(Color color) {
         if (handleMaterials.ContainsKey(color)) {

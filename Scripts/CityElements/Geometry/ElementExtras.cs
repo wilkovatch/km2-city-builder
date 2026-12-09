@@ -118,7 +118,7 @@ public class ElementExtras {
         if (mesh.color.HasValue) return MaterialManager.GetHandleMaterial(mesh.color.Value);
         var texture = mesh.texture == null ? "" : MaterialManager.GetTextureName(state, mesh.texture);
         if (string.IsNullOrEmpty(texture) && mesh.texture != null && (mesh.texture.Contains('/') || mesh.texture.Contains('.'))) texture = mesh.texture;
-        return MaterialManager.GetMaterial(string.IsNullOrEmpty(texture) ? "_TRANSPARENT_" : texture);
+        return MaterialManager.GetMaterial(string.IsNullOrEmpty(texture) ? "_TRANSPARENT_" : texture, false, mesh.fileWrap);
     }
 
     //the data given to the exporters: tables as lists (from 1) or objects, the vectors as lists of numbers

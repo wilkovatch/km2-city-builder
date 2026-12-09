@@ -17,8 +17,17 @@ public static class TextureImporter {
         return fullSupportedFormats;
     }
 
+    //the flags of the format of a texture response of the Python server (above the format itself, see Core Python Integration)
+    const int ClampUFlag = 0x10000, ClampVFlag = 0x20000;
+
     public static Texture2D LoadTexture(string name) {
+        return LoadTexture(name, out _);
+    }
+
+    //clamp: the axes (x = u, y = v, 1 or 0) where the texture file asks to clamp instead of repeating
+    public static Texture2D LoadTexture(string name, out Vector2 clamp) {
         Texture2D tex = null;
+        clamp = Vector2.Zero;
         name = PathHelper.ResolveFile(name);
         if (File.Exists(name)) {
             var ext = PathHelper.GetExtension(name);
@@ -33,6 +42,8 @@ public static class TextureImporter {
                 var height = System.BitConverter.ToInt32(bytes, 4);
                 var fmt = System.BitConverter.ToInt32(bytes, 8);
                 var mips = System.BitConverter.ToInt32(bytes, 12);
+                clamp = new Vector2((fmt & ClampUFlag) != 0 ? 1 : 0, (fmt & ClampVFlag) != 0 ? 1 : 0);
+                fmt &= 0xFFFF;
                 if (width <= 0 || height <= 0 || mips < 0) {
                     GameEngine.LogError("Python server returned invalid texture dimensions for: " + name);
                     return null;

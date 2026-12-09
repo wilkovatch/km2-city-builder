@@ -144,7 +144,7 @@ public partial class RoadGenerator : PhysicsScriptable {
         var list = new List<Material>();
         if (curType != null) {
             foreach (var tex in curType.typeData.settings.textures ?? new string[0]) {
-                var mat = MaterialManager.GetMaterial(MaterialManager.GetTextureName(state, tex));
+                var mat = MaterialManager.GetMaterial(MaterialManager.GetTextureName(state, tex), false, curType.typeData.settings.textureFileWrap);
                 list.Add(mat);
             }
         }

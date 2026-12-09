@@ -66,6 +66,7 @@ namespace EditorPanels {
         }
         string builtType = null; //the type the panel was built for
         string builtPropsType = null; //the type of the props shown in the panel, when it was built
+        bool builtFree; //the point of the element was placed freely (see CustomElementPointSettings.freePlacement), when it was built
         CustomElement builtElement = null; //and the element (its arrays, container and contents are listed)
         EditorPanelElements.Dropdown createTypeDropdown, placementDropdown, splineTypeDropdown;
         int[] splineCurveTypes;
@@ -120,6 +121,7 @@ namespace EditorPanels {
             var element = GetElement();
             builtType = element?.TypeName ?? draft?.Str("type", null);
             builtElement = element;
+            builtFree = IsFree(element);
             //the fields of the previous build are freed, and the groups of this type may not create them again
             createTypeDropdown = placementDropdown = splineTypeDropdown = null;
             updateCurveFields = null;
@@ -1018,10 +1020,16 @@ namespace EditorPanels {
 
         object GetPointPresetTransform() => draft == null ? null : new PointPresetTransform(draft);
 
+        static bool IsFree(CustomElement element) {
+            return element?.Settings?.point?.IsFree(element.state) == true;
+        }
+
         void AddPointTransform(EditorPanelPage p, float w, CityElements.Types.CustomElementPointSettings point) {
-            var moveAxes = point.PositionAxes();
-            var rotateAxes = point.RotationAxes();
+            var state = GetElement()?.state ?? draft;
+            var moveAxes = point.PositionAxes(state);
+            var rotateAxes = point.RotationAxes(state);
             var scaleAxes = point.ScaleAxes();
+            var projects = point.Projects(state);
             if (GetElement() == null) {
                 if (point.rotatable && point.presetRotation) {
                     p.AddFieldVectorInputField(SM.Get("TRANSF_P_ROT"), GetPointPresetTransform, "rotation", null, w)
@@ -1051,8 +1059,8 @@ namespace EditorPanels {
             p.AddButton(SM.Get("TRANSF_P_ROTATE"), () => SetGizmoMode(RuntimeGizmos.TransformType.Rotate), third).SetInteractable(Any(rotateAxes));
             p.AddButton(SM.Get("TRANSF_P_MOVE"), () => SetGizmoMode(RuntimeGizmos.TransformType.Move), third).SetInteractable(Any(moveAxes));
             p.IncreaseRow();
-            p.AddFieldCheckbox(SM.Get("TRANSF_P_SNAPTOGRID"), () => builder.gizmo, "snapToGrid", null, point.project ? w : w * 0.5f, SM.Get("TRANSF_P_SNAPTOGRID_TOOLTIP"));
-            if (!point.project) p.AddButton(SM.Get("PROJECT_TO_GROUND"), ProjectPoint, w * 0.5f);
+            p.AddFieldCheckbox(SM.Get("TRANSF_P_SNAPTOGRID"), () => builder.gizmo, "snapToGrid", null, projects ? w : w * 0.5f, SM.Get("TRANSF_P_SNAPTOGRID_TOOLTIP"));
+            if (!projects) p.AddButton(SM.Get("PROJECT_TO_GROUND"), ProjectPoint, w * 0.5f);
             p.IncreaseRow();
             spaceLabel = p.AddLabel(SM.Get("TRANSF_P_SPACE_LABEL_GLOBAL"), w * 0.5f);
             p.AddButton(SM.Get("TRANSF_P_SWITCH_SPACE"), SwitchSpace, w * 0.5f, SM.Get("TRANSF_P_SWITCH_SPACE_TOOLTIP"));
@@ -1153,7 +1161,7 @@ namespace EditorPanels {
         void ProjectPoint() {
             var element = GetElement();
             var point = element != null ? PointOf(element) : null;
-            if (point == null || element.Settings.point.project) return;
+            if (point == null || element.Settings.point.Projects(element.state)) return;
             var mask = element.Settings.PointProjection?.mask ?? element.Settings.point.projectionMask;
             Operations.TerrainPoints.Move(point, GeometryHelper.AutoProjectOnSurface(point.GetPoint(), CityGroundHelper.ExcludeHiddenTerrain(mask), element.generator), false);
             builder.NotifyChange();
@@ -1175,8 +1183,8 @@ namespace EditorPanels {
         void ApplyGizmoAxes(CustomElement element) {
             var settings = element.Settings?.point;
             if (settings == null) return;
-            builder.gizmo.posAxesAllowed = settings.PositionAxes();
-            builder.gizmo.rotAxesAllowed = settings.RotationAxes();
+            builder.gizmo.posAxesAllowed = settings.PositionAxes(element.state);
+            builder.gizmo.rotAxesAllowed = settings.RotationAxes(element.state);
             builder.gizmo.scaleAxesAllowed = settings.ScaleAxes();
         }
 
@@ -1191,8 +1199,8 @@ namespace EditorPanels {
             }
             var settings = element.Settings.point;
             ApplyGizmoAxes(element);
-            gizmo.SetMoveType = Any(settings.PositionAxes()) ? Key.W : Key.None;
-            gizmo.SetRotateType = Any(settings.RotationAxes()) ? Key.E : Key.None;
+            gizmo.SetMoveType = Any(settings.PositionAxes(element.state)) ? Key.W : Key.None;
+            gizmo.SetRotateType = Any(settings.RotationAxes(element.state)) ? Key.E : Key.None;
             gizmo.SetScaleType = Any(settings.ScaleAxes()) ? Key.R : Key.None;
             gizmo.SetSpaceToggle = Key.S;
             gizmo.transformPanel = this;
@@ -1229,7 +1237,9 @@ namespace EditorPanels {
             var placementError = GetElement()?.propPlacementError is string error ? SM.Get(error) : "";
             propPlacementErrorLabel?.SetValue(placementError);
             if (builder.propsEditorPanel.parentPanel == this && builder.propsEditorPanel.ActiveSelf()) builder.propsEditorPanel.ShowError(placementError);
-            if ((GetElement() != builtElement || (GetElement()?.TypeName ?? draft?.Str("type", null)) != builtType || propRule.InlineType() != builtPropsType) && lastCanvas != null) Rebuild();
+            //also built again when free placement is turned on or off: the axes of the fields change
+            if ((GetElement() != builtElement || (GetElement()?.TypeName ?? draft?.Str("type", null)) != builtType || propRule.InlineType() != builtPropsType
+                || IsFree(GetElement()) != builtFree) && lastCanvas != null) Rebuild();
             ShowSelectedPoint();
             RefreshPointsList();
             RefreshTransform();
@@ -1306,7 +1316,7 @@ namespace EditorPanels {
         }
 
         public override void Update() {
-            if (GetElement() != builtElement && lastCanvas != null) Rebuild();
+            if ((GetElement() != builtElement || IsFree(GetElement()) != builtFree) && lastCanvas != null) Rebuild();
             if (contentsList != null && GetElement() is CustomElement container) {
                 var current = builder.helper.elementManager.GetCustomElementChildren(container);
                 if (current.Count != contents.Count || !current.TrueForAll(contents.Contains)) {

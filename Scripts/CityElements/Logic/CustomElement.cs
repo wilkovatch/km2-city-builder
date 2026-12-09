@@ -36,11 +36,17 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
     internal List<List<Node3D>> connectionSpans = new List<List<Node3D>>();
     public string propPlacementError;
     public bool ProjectsPlacement => Settings?.propPlacer != null && state.Bool("projectToGround", Settings.propPlacer.projectToGround);
-    public bool ProjectsSurface => ProjectsPlacement || Settings?.spline?.projectSections == true || Settings?.point?.project == true
+    public bool ProjectsSurface => ProjectsPlacement || Settings?.spline?.projectSections == true || Settings?.point?.Projects(state) == true
         || Settings?.spline?.DrawsLinesWhenCovered == true; //these lines depend on the surfaces over them
     bool propProjectionInvalid = true, propProjectionEnabled;
     readonly Dictionary<TerrainPoint, Vector3> splineProjectedPoints = new();
     int splineProjectionUndoVersion = -1;
+    //a point element with free placement (see CustomElementPointSettings.freePlacement): as it was at the last refresh, and
+    //the undo version then
+    bool? pointWasFree;
+    int pointFreeUndoVersion = -1;
+    //the rule of the points moved by the user of this element: the type's, none while the point is placed freely
+    (int mask, bool auto)? PointProjection => Settings?.point?.IsFree(state) == true ? null : Settings?.PointProjection;
     GameObject pointContainer;
     Handle moveHandle; //a container being edited: moved, it moves the container with its contents (see ShowMoveHandle)
     Vector3 moveHandlePosition; //where the last update left it
@@ -356,7 +362,7 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
         }
         foreach (var p in old) ReleasePoint(p);
         //the first update of a load keeps the saved heights: the surfaces it builds aren't in the physics world yet
-        if (History.UndoManager.IsLoading && (Settings?.spline != null || Settings?.point?.project == true)) {
+        if (History.UndoManager.IsLoading && (Settings?.spline != null || Settings?.point?.Projects(state) == true)) {
             foreach (var p in GetAllPoints()) splineProjectedPoints[p] = p.GetPoint();
             if (Settings.point != null) propProjectionInvalid = false;
         }
@@ -607,8 +613,9 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
             }
         }
         foreach (var p in GetUpdatePoints()) p.UpdatePosition();
+        RefreshFreePlacement();
         var projection = Settings?.propPlacer != null
-            ? ProjectsPlacement ? (Settings.propPlacer.projectionMask, true) : ((int, bool)?)null : Settings?.PointProjection;
+            ? ProjectsPlacement ? (Settings.propPlacer.projectionMask, true) : ((int, bool)?)null : PointProjection;
         if (projection is (int projectionMask, bool autoProjection)) {
             //Projection is a placement/move rule. Unrelated edits must not reproject saved points onto transient
             //colliders (e.g. while a road is replaced); undo/redo restores the recorded heights exactly.
@@ -637,6 +644,31 @@ public partial class CustomElement : ParametricObjectContainer<CityElements.Type
             }
         }
         propProjectionInvalid = false;
+    }
+
+    //free placement turned off by an edit (not restored by undo or redo, nor loaded): the point goes back on the surface,
+    //and the rotation on the axes the type doesn't allow is reset
+    void RefreshFreePlacement() {
+        var settings = Settings?.point;
+        if (settings == null) return;
+        var free = settings.IsFree(state);
+        var edited = pointFreeUndoVersion == History.UndoManager.AppliedVersion && !History.UndoManager.IsLoading;
+        if (pointWasFree == true && !free && edited) {
+            var axes = settings.RotationAxes();
+            foreach (var p in GetUpdatePoints()) {
+                var r = p.GetRotation();
+                var upright = new Vector3(axes[0] ? r.X : 0, axes[1] ? r.Y : 0, axes[2] ? r.Z : 0);
+                if (!GeometryHelper.AreVectorsEqual(r, upright)) {
+                    History.UndoManager.Touch(p);
+                    p.SetRotation(upright);
+                }
+            }
+            propProjectionInvalid = true;
+            splineProjectionUndoVersion = History.UndoManager.AppliedVersion;
+            structureVersion++;
+        }
+        pointWasFree = free;
+        pointFreeUndoVersion = History.UndoManager.AppliedVersion;
     }
 
     //runs the constraints of the type if points moved since they last ran; returns true if they moved other points

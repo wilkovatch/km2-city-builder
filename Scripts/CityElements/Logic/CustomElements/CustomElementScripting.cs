@@ -17,6 +17,7 @@ namespace CustomElements {
         public bool pickOnly; //only to select the element by clicking on it, not drawn
         //drawn (and clickable) only while none of the contents of the element draws a mesh (e.g. a room otherwise invisible)
         public bool placeholder;
+        public bool fileWrap; //the texture repeats or clamps as its file says (see MaterialManager.GetMaterial)
     }
 
     public class GeometryLine {
@@ -186,7 +187,8 @@ namespace CustomElements {
                         uvs = Vector2s(m["uvs"], "meshes[" + i + "].uvs"),
                         triangles = Ints(m["triangles"], "meshes[" + i + "].triangles"),
                         pickOnly = m["pickOnly"].TryRead<bool>(out var pickOnly) && pickOnly,
-                        placeholder = m["placeholder"].TryRead<bool>(out var placeholder) && placeholder
+                        placeholder = m["placeholder"].TryRead<bool>(out var placeholder) && placeholder,
+                        fileWrap = m["fileWrap"].TryRead<bool>(out var fileWrap) && fileWrap
                     };
                     foreach (var index in mesh.triangles) {
                         if (index < 0 || index >= mesh.vertices.Count) throw new System.Exception("meshes[" + i + "].triangles: index " + index + " out of the vertices");

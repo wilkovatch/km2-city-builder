@@ -97,7 +97,7 @@ public partial class IntersectionGenerator {
         if (mesh.color.HasValue) return MaterialManager.GetHandleMaterial(mesh.color.Value);
         var state = parentIntersection.state;
         var texture = mesh.texture == null ? "" : state.properties.ContainsKey(mesh.texture) ? state.Str(mesh.texture) : mesh.texture;
-        return MaterialManager.GetMaterial(string.IsNullOrEmpty(texture) ? "_TRANSPARENT_" : texture);
+        return MaterialManager.GetMaterial(string.IsNullOrEmpty(texture) ? "_TRANSPARENT_" : texture, false, mesh.fileWrap);
     }
 
     // Context

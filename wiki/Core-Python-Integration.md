@@ -41,7 +41,7 @@ The format modules must exist when their list is not empty. `path` is an absolut
 |---|---|
 | int32 | width |
 | int32 | height |
-| int32 | format: 3 = RGB (3 bytes per pixel), 4 = RGBA (4 bytes per pixel), 10 = DXT1, 12 = DXT5, 1003 = DXT3 |
+| int32 | format: 3 = RGB (3 bytes per pixel), 4 = RGBA (4 bytes per pixel), 10 = DXT1, 12 = DXT5, 1003 = DXT3, plus the flags `0x10000` (the texture clamps on U instead of repeating) and `0x20000` (on V), for the meshes that follow the wrap of their texture file (`fileWrap`, see [Core Custom Elements](Core-Custom-Elements#geometry)); the other meshes always repeat their textures |
 | int32 | number of mip levels in the data (1 = base level only) |
 | bytes | pixel data: the base level, followed by the mip levels if any |
 

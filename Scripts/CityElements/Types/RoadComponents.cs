@@ -53,6 +53,7 @@ namespace CityElements.Types {
         public TrafficType[] trafficTypes;
         public TrafficLane[] trafficLanes;
         public string[] textures;
+        public bool textureFileWrap; //the textures repeat or clamp as their files say (see MaterialManager.GetMaterial)
         public Dictionary<string, int[]> texturesMapping;
         public string[] widths;
         public Dictionary<string, string> getters;

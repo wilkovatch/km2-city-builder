@@ -107,18 +107,30 @@ namespace CityElements.Types {
         public float[] defaultPosition;
         public bool project; //the point is put on the city surfaces (its height can't be changed), as the points of the projected splines
         public int projectionMask = (1 << 3) | (1 << 7);
+        //a bool parameter of the type: while it's on (free placement), the point isn't projected and can be moved and rotated
+        //on every axis, whatever project, positionAxes and rotationAxes say
+        public string freePlacement;
 
         static bool[] Axes(bool[] axes, bool allowed) {
             return !allowed ? new[] { false, false, false } : axes != null && axes.Length == 3 ? axes : new[] { true, true, true };
         }
 
-        public bool[] PositionAxes() {
+        //the element (its state) is placed freely (see freePlacement)
+        public bool IsFree(ObjectState state) {
+            return !string.IsNullOrEmpty(freePlacement) && state != null && state.Bool(freePlacement, false);
+        }
+
+        //the point of the element (of its state, the type's rule without one) is put on the city surfaces
+        public bool Projects(ObjectState state) { return project && !IsFree(state); }
+
+        public bool[] PositionAxes(ObjectState state = null) {
+            if (IsFree(state)) return new[] { true, true, true };
             var axes = (bool[])Axes(positionAxes, true).Clone();
             if (project) axes[1] = false;
             return axes;
         }
 
-        public bool[] RotationAxes() { return Axes(rotationAxes, rotatable); }
+        public bool[] RotationAxes(ObjectState state = null) { return Axes(IsFree(state) ? null : rotationAxes, rotatable); }
         public bool[] ScaleAxes() { return Axes(scaleAxes, scalable); }
     }
 

@@ -50,7 +50,7 @@ The roads are rebuilt before their intersections, so an intersection reads their
 
 The function returns `{meshes, export}`, or nil for nothing:
 
-- `meshes`: in the format of the meshes of the [custom elements](Core-Custom-Elements#geometry): `texture` or `color`, `vertices`, `uvs`, `triangles` (clockwise when seen from their visible side). `texture` is a texture parameter of the element, a built-in material, or a texture path (e.g. `"texture/r4i_rails_f.tex"`) when the element has no value with that name: a default texture for a parameter left empty. `pickOnly` and `placeholder` meshes are ignored. The meshes are drawn in a child of the element, not in its mesh: they are not in its exported mesh, can't be clicked on and don't change its collider.
+- `meshes`: in the format of the meshes of the [custom elements](Core-Custom-Elements#geometry): `texture` or `color`, `vertices`, `uvs`, `triangles` (clockwise when seen from their visible side), `fileWrap`. `texture` is a texture parameter of the element, a built-in material, or a texture path (e.g. `"texture/r4i_rails_f.tex"`) when the element has no value with that name: a default texture for a parameter left empty. `pickOnly` and `placeholder` meshes are ignored. The meshes are drawn in a child of the element, not in its mesh: they are not in its exported mesh, can't be clicked on and don't change its collider.
 - `export`: any table, for the exporters. Lists become arrays and other tables objects; `vec3` and `vec2` values become arrays of numbers. Coordinates are in the space of the program, as everything else in the export.
 
 An error in the function is reported once and leaves that extra out.
