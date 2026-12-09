@@ -44,6 +44,9 @@ namespace EditorPanels {
 
         int shownRevision = -1;
         object shownCore;
+        //the core has a layered terrain (terrain settings): without it the terrain is only the reference grid, and the
+        //panel has the tools page only, without the tab buttons
+        bool layered;
 
         CityGroundHelper Helper => builder.terrainClick.helper;
         TerrainLayerSet Layers => Helper?.elementManager.TerrainLayers;
@@ -55,6 +58,12 @@ namespace EditorPanels {
             shownRevision = -1;
             fieldElements.Clear();
             brush = null;
+            layered = CoreTerrainSettings.Get() != null;
+            if (!layered) {
+                Initialize(canvas, 1, 2);
+                InitializeTools(GetPage(0));
+                return;
+            }
             pageButtonNames.AddRange(new[] { SM.Get("TE_TAB_TOOLS"), SM.Get("TE_TAB_LAYERS"), SM.Get("TE_TAB_AUTOPAINT") });
             Initialize(canvas, 3, 2);
             InitializeTools(GetPage(0));
@@ -420,6 +429,10 @@ namespace EditorPanels {
             var revision = set?.Revision ?? -1;
             if (!force && revision == shownRevision && CoreTerrainSettings.Get() == shownCore) return;
             shownRevision = revision;
+            if (!layered) {
+                ReadToolValues();
+                return;
+            }
             BuildCoreFields();
             var names = new List<string>();
             var images = new List<string>();
@@ -610,6 +623,8 @@ namespace EditorPanels {
 
         public override void SetActive(bool active) {
             if (!PrepareActivation(active)) return;
+            //the core changed between a layered terrain and a grid only one since the panel was made: the tabs follow
+            if (active && layered != (CoreTerrainSettings.Get() != null)) Initialize(lastCanvas);
             base.SetActive(active);
             if (active) {
                 ShowLayers(true);

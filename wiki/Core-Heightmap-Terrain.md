@@ -154,7 +154,7 @@ With `terrainFootprints` (even an empty list) the mesh isn't stamped. The other 
 
 ## The terrain panel
 
-*Edit→Toggle terrain edit menu* opens the terrain panel. It has three tabs: *Tools*, and in the cores with layers *Layers* and *Auto-paint*. The tools work for every core (the heights of an MM2 city too); the paint tools appear with the layers.
+*Edit→Toggle terrain edit menu* opens the terrain panel. In the cores with a heightmap terrain (a `terrain` object in their settings) it has three tabs: *Tools*, *Layers* and *Auto-paint*. In the other cores, where the terrain is only the reference grid, it has the tools only, without tab buttons. The tools work for every core (the heights of an MM2 city too); the paint tools appear with the layers.
 
 | Tool | What it does | Shift | Ctrl+click |
 |---|---|---|---|
